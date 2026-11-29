@@ -978,7 +978,17 @@ public class Home extends Activity {
     int posterW() { return App.tv ? 150 : 124; }
 
     /** Posters across the screen in a grid of titles. */
-    int posterCols() { return App.tv ? 6 : 3; }
+    int posterCols() { return across(6, 3, 150); }
+
+    /**
+     * Cards across the screen in a grid: a TV keeps its count, and anything else gets as many as fit at about `dp` each,
+     * never fewer than a phone's. A phone on its side, a tablet or a desktop window (1470 dp wide) had the phone's 3 posters
+     * across, each a third of the screen: a picture was loaded at 954 x 1430 px and a grid of them ran out of memory.
+     */
+    int across(int tv, int phone, int dp) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return App.tv ? tv : Math.max(phone, (int) (m.widthPixels / m.density) / dp);
+    }
 
     View note(String s) {
         TextView t = text(s, sp(15, 13), MUTED, false);
@@ -1341,7 +1351,7 @@ public class Home extends Activity {
             }));
             return;
         }
-        int cols = App.tv ? 6 : 3;
+        int cols = across(6, 3, 150);
         channelRow(App.t(R.string.home_continue_watching), Iptv.history(), cols, "history", 99, null);
         channelRow(App.t(R.string.home_favorites), Iptv.favorites(), cols, "fav", 14, v -> openIptv("fav", "", App.t(R.string.home_favorites), false));
         // What you added yourself: a row per playlist under the name you gave it, single stream links together
@@ -1386,7 +1396,7 @@ public class Home extends Activity {
 
     /** The viewer's country by category (under its channel row), then every country, then every category, as slim cards: icon, name, how many. */
     void iptvGroups(String own) {
-        int cols = App.tv ? 5 : 2;
+        int cols = across(5, 2, 230);
         Map<String, List<Iptv.Channel>> byCat = Iptv.groups("cat"), by = Iptv.groups("country");
         List<Iptv.Channel> mine = by.get(own);
         if (mine != null) {
@@ -2521,7 +2531,7 @@ public class Home extends Activity {
 
         /** Site cards: 4 across on a TV, 2 on a phone. */
         Grid(LinearLayout into) {
-            this(into, App.tv ? 5 : 2);
+            this(into, across(5, 2, 230));
             cardW = cell;
         }
 

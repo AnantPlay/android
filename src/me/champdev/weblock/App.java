@@ -19,6 +19,8 @@ public class App extends Application {
     static final Handler main = new Handler(Looper.getMainLooper());
     static final ExecutorService io = Executors.newFixedThreadPool(4);
     static boolean tv;
+    /** Running inside AnantPlay for Mac (the Mac.apk runtime names its device "macapk"). */
+    static final boolean mac = "macapk".equals(android.os.Build.DEVICE);
     static String flavor = "";   // "tv" or "android": which APK this is (updates fetch the same one)
 
     /** UI text in the phone's or TV's language (res/values-xx/strings_*.xml, English otherwise), with format arguments. */
