@@ -10,6 +10,6 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **Subtitle language.** *Settings, Player, Auto subtitles* is now a list: Off, or the language every video starts with. A site's own subtitle file is picked too when its name says the language. ([#37](https://github.com/AnantPlay/android/issues/37))
 
 ### 🐛 Fixed
-- **Live sports streams that stopped with "container malformed".** Some sports sites keep their video as pictures on an image host. AnantPlayer now unpacks them, so those streams (CricHD and others) play.
+- **Live sports streams that stopped with "container malformed".** Some sports sites keep their video as pictures on an image host. AnantPlayer now unpacks them, so those streams play.
 - **A stream only its own site can play no longer leaves a paused page.** When AnantPlayer cannot play a stream ("bad HTTP status"), the site's own player carries on by itself, and that stream is left to the site from then on.
 - **Sources: a dead index link showed its error again and again.** It is tried once, then waits for you, and every added index now says *Remove* beside it. ([#38](https://github.com/AnantPlay/android/issues/38))
