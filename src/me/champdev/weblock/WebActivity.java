@@ -558,7 +558,8 @@ public class WebActivity extends Activity {
     // Hand the stream over, but let the server scan finish first (it needs the page awake; the player pauses it), at most 3 s (a Servers menu takes a second to open)
     void onStream() {
         if (!resumed || isFinishing()) return;
-        if (!App.prefs.getBoolean("native", true)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
+        Sniffer.Hit hit = sniffer.best();
+        if (!App.prefs.getBoolean("native", true) || hit != null && pageOnly(hit.url)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
         if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
@@ -568,6 +569,25 @@ public class WebActivity extends Activity {
     volatile boolean handoffWaiting;
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
     final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); };
+
+    /**
+     * Stream hosts that let only their own page play (a server that answers a browser and refuses any other player, or video packed
+     * in a way this version cannot read): never handed over by itself. Kept per app version: the next one may have learned to play it.
+     */
+    static boolean pageOnly(String url) {
+        return App.prefs.getStringSet("pageOnly", java.util.Collections.<String>emptySet()).contains(pageKey(url));
+    }
+
+    static String pageKey(String url) {
+        return Uri.parse(url).getHost() + "@" + Update.installed();
+    }
+
+    /** Remember (or forget, once it played in the app's player) that a stream's host is for its own page only. */
+    static void pageOnly(String url, boolean on) {
+        java.util.Set<String> hosts = new java.util.HashSet<>(App.prefs.getStringSet("pageOnly", java.util.Collections.<String>emptySet()));
+        hosts.removeIf(h -> !h.endsWith("@" + Update.installed()));   // what an older version could not play
+        if (on ? hosts.add(pageKey(url)) : hosts.remove(pageKey(url))) App.prefs.edit().putStringSet("pageOnly", hosts).apply();
+    }
 
     void playNative() {
         Sniffer.Hit h = sniffer.lastSeen();   // also the stream held back by a switch that did not happen
@@ -958,7 +978,13 @@ public class WebActivity extends Activity {
                 getIntent().removeExtra("episode");
             }
             web.evaluateJavascript(CHIP, null);
-            if (pendingServer == null) web.evaluateJavascript("postMessage({fp:'pause'},'*')", null);
+            if (res == PlayerActivity.RESULT_FAILED) {
+                // The player could not play it: the site's own player carries on (it was held still for ours), and a stream whose
+                // server refused ours is left to the page from now on
+                Sniffer.Hit h = sniffer.lastSeen();
+                if (h != null && data != null && data.getBooleanExtra("refused", false)) pageOnly(h.url, true);
+                web.evaluateJavascript("postMessage({fp:'play'},'*')", null);
+            } else if (pendingServer == null) web.evaluateJavascript("postMessage({fp:'pause'},'*')", null);
             return;
         }
         if (req != REQ_FILE || fileCb == null) return;

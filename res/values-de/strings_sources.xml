@@ -33,4 +33,5 @@
     <string name="sources_notice_title">FMHYPlay heißt jetzt AnantPlay</string>
     <string name="sources_notice_msg">Seiten und Sender kommen jetzt aus Quellen, die du unter Einstellungen, Quellen wählst. Deine wurden für dich hinzugefügt.</string>
     <string name="sources_notice_open">Quellen öffnen</string>
+    <string name="sources_type_events">Events</string>
 </resources>

@@ -430,6 +430,10 @@ public class Home extends Activity {
         col.addView(heroBox);
         if (!Update.available().isEmpty()) col.addView(updateLine(Update.available()));
 
+        // sports on right now come first, the biggest 15 (all of them are on the Sports tab)
+        long now = System.currentTimeMillis() / 1000;
+        eventRow(App.t(R.string.home_live_now), Events.top(eventsNow(now, null), 15), now);
+
         List<History.Entry> history = History.list();
         if (!history.isEmpty()) {
             col.addView(heading(App.t(R.string.home_continue_watching)));
@@ -1296,6 +1300,24 @@ public class Home extends Activity {
 
     void sportsTab() {
         sourcesNote(Sources.SITES);
+        // What is on: events live now and the next ones today (the events sources), then the sports channels of your playlists
+        long now = System.currentTimeMillis() / 1000;
+        List<Events.Event> next = new ArrayList<>(), live = eventsNow(now, next);
+        // Live: your country's sports and the biggest games first. Coming up: the 15 biggest of the next 12 hours, in the order they start
+        next = Events.top(next, 15);
+        next.sort((a, b) -> Long.compare(a.start, b.start));
+        eventRow(App.t(R.string.home_live_now), Events.top(live, 30), now);
+        eventRow(App.t(R.string.home_coming_up), next, now);
+        String channels = App.t(R.string.home_sports_channels);
+        // channels that played for you first, then your country's, then the rest in the list's own order (the sort is stable)
+        List<Iptv.Channel> sports = new ArrayList<>(Iptv.list("cat", "Sports"));
+        String region = App.region().isEmpty() ? java.util.Locale.getDefault().getCountry() : App.region();
+        String home = Iptv.country(region.toLowerCase(java.util.Locale.ROOT));
+        java.util.Set<String> played = new java.util.HashSet<>();
+        for (Iptv.Channel c : Iptv.working()) played.add(c.url);
+        java.util.function.ToIntFunction<Iptv.Channel> rank = c -> (played.contains(c.url) ? 0 : 2) + (c.country.equals(home) ? 0 : 1);
+        sports.sort(java.util.Comparator.comparingInt(rank));
+        channelRow(channels, sports, across(6, 3, 150), "cat", 14, v -> openIptv("cat", "Sports", channels, false));
         for (String cat : new String[]{Cats.SPORTS, Cats.LIVE}) {
             List<Sites.Site> sites = Sites.load().get(cat);
             if (sites == null) continue;
@@ -1303,6 +1325,80 @@ public class Home extends Activity {
             Grid grid = new Grid(col);
             for (Sites.Site s : sites) grid.add(s);
         }
+    }
+
+    /**
+     * The events on right now; those starting in the next 12 hours go into `later` when given. The lists are downloaded again when
+     * they are 15 minutes old (the open tab is redrawn if they changed); what is live is worked out from the clock at every draw.
+     */
+    List<Events.Event> eventsNow(long now, List<Events.Event> later) {
+        int at = tab;
+        if (Sources.eventsDue()) Warp.whenSettled(() -> App.io.execute(() -> {
+            Sources.offerEvents();
+            boolean changed = Sources.refresh(Sources.EVENTS);
+            runOnUiThread(() -> { if (changed && tab == at && !isFinishing()) build(); });
+        }));
+        List<Events.Event> live = new ArrayList<>();
+        for (Events.Event e : Sources.events()) {
+            if (e.start <= now) live.add(e);
+            else if (later != null && e.start < now + 12 * 3600) later.add(e);
+        }
+        return live;
+    }
+
+    void eventRow(String title, List<Events.Event> list, long now) {
+        if (list.isEmpty()) return;
+        col.addView(heading(title, String.valueOf(list.size())));
+        LinearLayout r = row();
+        // ponytail: a busy afternoon has 40 games on at once and the row shows the 30 biggest; a sport filter when that is not enough
+        for (Events.Event e : list) r.addView(eventCard(e, now));
+    }
+
+    /** An event: LIVE or its start time, the two sides' badges, its name, and its league (with how many sites show it when more than one). */
+    View eventCard(Events.Event e, long now) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        card.setBackground(rounded(CARD, dp(14)));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        boolean live = e.start <= now;
+        String when = live ? App.t(R.string.home_live_badge) : android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(e.start * 1000));
+        top.addView(text(when, 12, live ? ACCENT : MUTED, true), new LinearLayout.LayoutParams(0, -2, 1));
+        for (String logo : e.logos) {
+            ImageView badge = new ImageView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(24), dp(24));
+            lp.leftMargin = dp(6);
+            top.addView(badge, lp);
+            loadImage(badge, logo, null, 64);
+        }
+        card.addView(top, new LinearLayout.LayoutParams(-1, dp(24)));
+        TextView name = text(e.title, sp(15, 14), TEXT, true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(name, new LinearLayout.LayoutParams(-1, 0, 1));
+        String about = e.league.isEmpty() ? e.sport : e.league;
+        if (e.links.size() > 1) about += (about.isEmpty() ? "" : "  \u00B7  ") + App.t(R.string.home_event_sites, e.links.size());
+        TextView under = text(about, 12, MUTED, false);
+        under.setMaxLines(1);
+        under.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(under);
+        card.setLayoutParams(cardParams(App.tv ? 250 : 216, App.tv ? 108 : 100));
+        card.setTag("event:" + e.title);
+        focusable(card, dp(14));
+        if (firstCard == null) firstCard = card;
+        card.setOnClickListener(v -> {
+            if (e.links.size() == 1) { openEvent(e.links.get(0)); return; }
+            String[] names = new String[e.links.size()];
+            for (int i = 0; i < names.length; i++) names[i] = e.links.get(i)[0];
+            new AlertDialog.Builder(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
+        });
+        return card;
+    }
+
+    void openEvent(String[] link) {
+        startActivity(WebActivity.open(this, link[0], WebActivity.originOf(link[1]) + "/", link[1]));
     }
 
     /** The channels hidden as offline: Restore all, or one of them. A restored channel is never hidden again. */
@@ -1902,11 +1998,8 @@ public class Home extends Activity {
         voiceValue.setText(PlayerActivity.dialogLevel() == 0 ? App.t(R.string.home_off) : String.valueOf(PlayerActivity.dialogLevel()));
         voiceValue.setTextColor(PlayerActivity.dialogLevel() == 0 ? MUTED : GREEN);
         TextView autoSub = new TextView(this);
-        secBox.addView(settingRow(R.drawable.ic_p_language, App.t(R.string.home_auto_subs), App.t(R.string.home_auto_subs_help, Subs.language(Subs.preferred())), autoSub, v -> {
-            App.prefs.edit().putBoolean("subAuto", !Subs.auto()).apply();
-            rebuild();
-        }));
-        autoSub.setText(App.t(Subs.auto() ? R.string.home_on : R.string.home_off));
+        secBox.addView(settingRow(R.drawable.ic_p_language, App.t(R.string.home_auto_subs), App.t(R.string.home_auto_subs_help, Subs.language(Subs.preferred())), autoSub, v -> subLanguageDialog()));
+        autoSub.setText(Subs.auto() ? Subs.language(Subs.preferred()) : App.t(R.string.home_off));
         autoSub.setTextColor(Subs.auto() ? GREEN : MUTED);
         TextView addonValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_p_subs, App.t(R.string.subs_addon), App.t(R.string.subs_addon_help), addonValue, v ->
@@ -2089,6 +2182,21 @@ public class Home extends Activity {
     static String audioLanguageName(String code) {
         return code.isEmpty() ? App.t(R.string.home_auto_value, new java.util.Locale(java.util.Locale.getDefault().getLanguage()).getDisplayLanguage())
             : code.equals(PlayerActivity.ORIGINAL) ? App.t(R.string.home_audio_original) : new java.util.Locale(code).getDisplayLanguage();
+    }
+
+    /** Auto subtitles: off, or the language every video starts with (the same one a pick in the player's Subtitles list remembers). */
+    void subLanguageDialog() {
+        List<String> codes = Subs.languages();
+        String now = Subs.auto() ? Subs.osCode(Subs.preferred()) : null;
+        String[] names = new String[codes.size() + 1];
+        names[0] = App.t(R.string.home_off) + (now == null ? "  \u2713" : "");
+        for (int i = 0; i < codes.size(); i++) names[i + 1] = Subs.language(codes.get(i)) + (codes.get(i).equals(now) ? "  \u2713" : "");
+        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_auto_subs)).setItems(names, (d, i) -> {
+            android.content.SharedPreferences.Editor e = App.prefs.edit().putBoolean("subAuto", i > 0);
+            if (i > 0) e.putString("subLang", codes.get(i - 1));
+            e.apply();
+            rebuild();
+        }).show();
     }
 
     /** The audio language every video starts in when it has it (the same choice the player's Audio button remembers). */

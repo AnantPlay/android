@@ -36,13 +36,8 @@ final class Subs {
     static final String[] LANGS = ("ara,ben,bul,chi,hrv,cze,dan,dut,eng,est,fin,fre,ger,ell,guj,heb,hin,hun,ind,ita,jpn,kan,kor,lav,lit,"
         + "may,mal,mar,nor,pan,per,pol,por,pob,rum,rus,scc,sin,slo,slv,spa,swe,tam,tel,tha,tur,ukr,urd,vie").split(",");
 
-    /** The /T spellings Android uses (deu, fra) as OpenSubtitles' /B ones (ger, fre). */
     static String osCode(String iso3) {
-        String c = SubFetch.languageCode(iso3);
-        String[] pairs = {"deu ger", "fra fre", "nld dut", "zho chi", "ces cze", "ron rum", "fas per", "slk slo", "msa may", "srp scc",
-            "sqi alb", "hye arm", "eus baq", "mya bur", "kat geo", "isl ice", "mkd mac", "cym wel", "gre ell"};
-        for (String p : pairs) if (p.startsWith(c + " ")) return p.substring(4);
-        return c;
+        return SubFetch.osCode(iso3);
     }
 
     /** Language list order: the one picked last, the device's, English, then by name. */

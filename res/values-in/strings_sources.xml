@@ -33,4 +33,5 @@
     <string name="sources_notice_title">FMHYPlay sekarang AnantPlay</string>
     <string name="sources_notice_msg">Situs dan saluran sekarang berasal dari sumber yang kamu pilih di Setelan, Sumber. Sumbermu sudah ditambahkan.</string>
     <string name="sources_notice_open">Buka Sumber</string>
+    <string name="sources_type_events">Acara</string>
 </resources>

@@ -1117,6 +1117,52 @@ public class PlayerActivity extends Activity {
         });
     }
 
+    /** What the player downloads, with a video piece that came as a picture (Unpng) turned back into the stream; anything else passes as it is. */
+    static final class Unwrapped implements DataSource {
+        final DataSource up;
+        byte[] buf = new byte[0];   // the answer's first bytes, or the whole unpacked piece
+        int pos;
+        boolean whole;
+
+        Unwrapped(DataSource up) { this.up = up; }
+
+        @Override public long open(androidx.media3.datasource.DataSpec spec) throws IOException {
+            long length = up.open(spec);
+            byte[] head = new byte[Unpng.SIG.length];
+            int got = 0;
+            for (int r; got < head.length && (r = up.read(head, got, head.length - got)) > 0; ) got += r;
+            pos = 0;
+            whole = false;
+            buf = java.util.Arrays.copyOf(head, got);
+            if (!Unpng.png(head, got)) return length;
+            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(1 << 21);
+            all.write(head, 0, got);
+            byte[] chunk = new byte[1 << 16];
+            for (int r; all.size() < Unpng.MAX && (r = up.read(chunk, 0, chunk.length)) > 0; ) all.write(chunk, 0, r);
+            byte[] stream = Unpng.unwrap(all.toByteArray());
+            buf = stream != null ? stream : all.toByteArray();   // a real picture stays what it was
+            whole = true;
+            return buf.length;
+        }
+
+        @Override public int read(byte[] to, int offset, int length) throws IOException {
+            if (pos < buf.length) {
+                int n = Math.min(length, buf.length - pos);
+                System.arraycopy(buf, pos, to, offset, n);
+                pos += n;
+                return n;
+            }
+            return whole ? C.RESULT_END_OF_INPUT : up.read(to, offset, length);
+        }
+
+        @Override public void addTransferListener(androidx.media3.datasource.TransferListener l) { up.addTransferListener(l); }
+        @Override public android.net.Uri getUri() { return up.getUri(); }
+        @Override public Map<String, List<String>> getResponseHeaders() { return up.getResponseHeaders(); }
+        @Override public void close() throws IOException { buf = new byte[0]; up.close(); }
+    }
+
+    static final int RESULT_FAILED = RESULT_FIRST_USER;   // the player gave up on the stream (Back is RESULT_CANCELED)
+
     void startPlayer(String url) {
         Log.i(TAG, "stream " + url + " headers " + getIntent().getStringExtra("headers"));
         Map<String, String> headers = new HashMap<>();
@@ -1138,7 +1184,8 @@ public class PlayerActivity extends Activity {
             String cookie = CookieManager.getInstance().getCookie(spec.uri.toString());
             return cookie == null || cookie.isEmpty() ? spec : spec.withAdditionalHeaders(Collections.singletonMap("Cookie", cookie));
         });
-        DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, web);   // downloaded subtitles are local files
+        DataSource.Factory pieces = () -> new Unwrapped(web.createDataSource());
+        DataSource.Factory data = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
 
         // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
         String mime = getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : getIntent().getBooleanExtra("dash", false) ? MimeTypes.APPLICATION_MPD
@@ -1151,6 +1198,7 @@ public class PlayerActivity extends Activity {
             String s = found.get(i);
             subs.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
                 .setMimeType(Sniffer.path(s).endsWith(".srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_VTT)
+                .setLanguage(SubFetch.fileLanguage(s))   // so the Auto subtitles language finds the site's own file
                 .setLabel(App.t(R.string.player_subs_file, i + 1, fileName(s))).build());
         }
         item.setSubtitleConfigurations(subs);
@@ -1193,6 +1241,7 @@ public class PlayerActivity extends Activity {
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
+                if (s == Player.STATE_READY && readyAt == 0 && !getIntent().hasExtra("mime")) WebActivity.pageOnly(streamUrl, false);   // it plays here after all
                 if (s == Player.STATE_READY && readyAt == 0) readyAt = SystemClock.elapsedRealtime();
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 if (s == Player.STATE_READY && getIntent().hasExtra("mime")) Iptv.played(channel());
@@ -1240,20 +1289,22 @@ public class PlayerActivity extends Activity {
 
             @Override public void onPlayerError(PlaybackException e) {
                 Log.w(TAG, "playback error", e);
+                boolean refused = false;   // only the stream's own page can play it: the server said no to this player (401, 403), or what came is not video
                 // which request failed and how: the answer's status, its address and what was sent with it
                 for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                     if (c instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
                         androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException r = (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) c;
+                        refused |= r.responseCode == 401 || r.responseCode == 403;
                         Log.w(TAG, "FAILED " + r.responseCode + " " + r.dataSpec.uri + " sent " + r.dataSpec.httpRequestHeaders.keySet() + " + " + getIntent().getStringExtra("headers")
                             + " answer " + r.headerFields.get("content-type") + " server " + r.headerFields.get("server"));
                     } else if (c instanceof androidx.media3.datasource.HttpDataSource.HttpDataSourceException) {
                         Log.w(TAG, "FAILED " + c + " " + ((androidx.media3.datasource.HttpDataSource.HttpDataSourceException) c).dataSpec.uri);
-                    } else if (c instanceof androidx.media3.common.ParserException) Log.w(TAG, "FAILED parse " + c.getMessage() + " stream " + getIntent().getStringExtra("url"));
+                    } else if (c instanceof androidx.media3.common.ParserException) { refused |= ((androidx.media3.common.ParserException) c).contentIsMalformed; Log.w(TAG, "FAILED parse " + c.getMessage() + " stream " + getIntent().getStringExtra("url")); }
                 }
                 // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
                 Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, e.getErrorCodeName()),
                     Toast.LENGTH_LONG).show();
-                setResult(RESULT_CANCELED);
+                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0));
                 finish();
             }
         });

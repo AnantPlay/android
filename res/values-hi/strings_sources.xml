@@ -33,4 +33,5 @@
     <string name="sources_notice_title">FMHYPlay अब AnantPlay है</string>
     <string name="sources_notice_msg">साइटें और चैनल अब उन सोर्स से आते हैं जिन्हें आप सेटिंग्स, सोर्स में चुनते हैं। आपके सोर्स आपके लिए जोड़ दिए गए हैं।</string>
     <string name="sources_notice_open">सोर्स खोलें</string>
+    <string name="sources_type_events">इवेंट</string>
 </resources>
