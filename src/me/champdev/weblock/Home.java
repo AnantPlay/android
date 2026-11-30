@@ -208,6 +208,49 @@ public class Home extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
+    long rightClickAt;   // when a right click last opened something's options: its release is not a click
+
+    // A mouse's right button opens what holding opens. Android hands a right click to the view under the pointer as a
+    // context click (onHold sets one up on the cards); a runtime that does not route the button press down to that view
+    // (AnantPlay for Windows: it reaches the activity and stops there) gets it here instead: the deepest view under the
+    // pointer that has a long press, or the item under it in a list or grid.
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (super.dispatchGenericMotionEvent(e)) return true;
+        if (e.getActionMasked() != android.view.MotionEvent.ACTION_BUTTON_PRESS
+            || e.getActionButton() != android.view.MotionEvent.BUTTON_SECONDARY) return false;
+        View target = null;
+        android.widget.AdapterView<?> list = null;
+        View row = null;
+        int depth = 0, targetDepth = -1, listDepth = -1;
+        for (View v = getWindow().getDecorView(); v != null; depth++) {
+            if (v.isEnabled() && (v.isLongClickable() || v.isContextClickable())) { target = v; targetDepth = depth; }
+            if (v instanceof android.widget.AdapterView) { list = (android.widget.AdapterView<?>) v; listDepth = depth; row = null; }
+            else if (list != null && v.getParent() == list) row = v;
+            View next = null;
+            if (v instanceof android.view.ViewGroup) {
+                android.view.ViewGroup g = (android.view.ViewGroup) v;
+                for (int i = g.getChildCount() - 1; i >= 0 && next == null; i--) if (under(g.getChildAt(i), e.getX(), e.getY())) next = g.getChildAt(i);
+            }
+            v = next;
+        }
+        if (list != null && row != null && targetDepth <= listDepth && list.getOnItemLongClickListener() != null) {
+            int pos = list.getPositionForView(row);
+            if (pos < 0) return false;
+            rightClickAt = android.os.SystemClock.uptimeMillis();
+            return list.getOnItemLongClickListener().onItemLongClick(list, row, pos, list.getItemIdAtPosition(pos));
+        }
+        if (target == null) return false;
+        rightClickAt = android.os.SystemClock.uptimeMillis();
+        return target.performLongClick();
+    }
+
+    static boolean under(View v, float x, float y) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        return x >= at[0] && y >= at[1] && x < at[0] + v.getWidth() && y < at[1] + v.getHeight();
+    }
+
     /** The card the remote is on (its key and its place in the page), with the scroll and the tab, for restoreFocus. */
     void rememberPlace(View f) {
         focusKey = f.getTag() instanceof String ? (String) f.getTag() : null;
@@ -1601,7 +1644,7 @@ public class Home extends Activity {
         if (firstCard == null) firstCard = t;
         t.setOnClickListener(v -> Iptv.play(this, c));
         // Hold OK (or press Menu): take it off this row, or star it
-        t.setOnLongClickListener(v -> {
+        onHold(t, v -> {
             List<String> items = new ArrayList<>();
             List<Runnable> actions = new ArrayList<>();
             if (row.equals("history")) { items.add(App.t(R.string.home_remove_continue)); actions.add(() -> Iptv.removeFromHistory(c.url)); }
@@ -2513,7 +2556,7 @@ public class Home extends Activity {
         art.setTag("t" + t.id);
         focusable(art, dp(10));
         art.setOnClickListener(v -> openTitle(t));
-        art.setOnLongClickListener(v -> {
+        onHold(art, v -> {
             toast(App.t(Catalog.toggleMine(t) ? R.string.home_added_mylist : R.string.home_removed_mylist));
             if (tab == 0 && tabs()) build();
             return true;
@@ -2730,7 +2773,7 @@ public class Home extends Activity {
         focusable(card, dp(12));
         // Resume: the episode's own page, with the backdrop up while the app presses play and hands over to the player
         card.setOnClickListener(v -> startActivity(WebActivity.open(this, e.site, e.siteUrl, e.url).putExtra("play", true).putExtra("name", e.title)));
-        card.setOnLongClickListener(v -> {
+        onHold(card, v -> {
             new AlertDialog.Builder(this).setTitle(e.title)
                 .setItems(new String[]{App.t(R.string.home_open_site_home, e.site), App.t(R.string.home_remove_continue)}, (d, i) -> {
                     if (i == 0) startActivity(WebActivity.open(this, e.site, e.siteUrl, e.siteUrl));
@@ -2786,7 +2829,7 @@ public class Home extends Activity {
         card.setTag("s" + s.url);
         card.setOnClickListener(v -> openSite(s));
         // Hold OK (or press Menu) for: favorite, mirrors, remove
-        card.setOnLongClickListener(v -> {
+        onHold(card, v -> {
             List<String> items = new ArrayList<>();
             List<Runnable> actions = new ArrayList<>();
             items.add(App.t(Sites.isFavorite(s.url) ? R.string.home_remove_favorite : R.string.home_add_favorite));
@@ -2896,6 +2939,14 @@ public class Home extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(w), h > 0 ? dp(h) : -2);   // h 0: as tall as its content
         lp.setMargins(0, 0, dp(gapDp), 0);
         return lp;
+    }
+
+    // A card's options: holding OK or a finger (long click), the Menu key (onKeyUp), and a mouse's right button. Android
+    // gives a right click to a view as a context click, never as a long click, so on a PC (and a tablet with a mouse) the
+    // options would not open without it.
+    static void onHold(View v, View.OnLongClickListener options) {
+        v.setOnLongClickListener(options);
+        v.setOnContextClickListener(options::onLongClick);
     }
 
     // Focus = a white ring and a lift; cards also grow a little (rows keep slack for it), wide rows only get the ring
