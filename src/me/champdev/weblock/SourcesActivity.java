@@ -121,17 +121,48 @@ public class SourcesActivity extends Home {
         }));
     }
 
+    /**
+     * Asks for an index link and keeps it only once it loads as a list of sources: a link that is no address ("https://backend/src/...",
+     * issue #38) or no index stays in the box with what is wrong, instead of becoming an index that can never load.
+     */
     void addIndexDialog() {
         EditText in = WebActivity.field(this, "https://example.com/index.json", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this).setTitle(App.t(R.string.sources_add_index)).setMessage(App.t(R.string.sources_add_index_help)).setView(WebActivity.box(this, in))
-            .setPositiveButton(App.t(R.string.home_save), (d, w) -> {
-                String url = in.getText().toString().trim();
-                if (url.isEmpty()) return;
-                if (!url.matches("(?i)https?://.+")) url = "https://" + url;
-                Sources.addIndex(url);
-                fetchIndex(url);
-            })
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(App.t(R.string.sources_add_index)).setMessage(App.t(R.string.sources_add_index_help)).setView(WebActivity.box(this, in))
+            .setPositiveButton(App.t(R.string.home_save), null)
             .setNegativeButton(android.R.string.cancel, null)
             .show();
+        android.widget.Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(v -> {
+            String typed = in.getText().toString().trim(), url = typed.matches("(?i)https?://.+") ? typed : "https://" + typed;
+            if (typed.isEmpty()) return;
+            if (!webAddress(url)) { in.setError(App.t(R.string.sources_bad_link)); return; }
+            if (Sources.indexes().contains(url)) { dialog.dismiss(); return; }
+            save.setEnabled(false);
+            in.setError(null);
+            Warp.whenSettled(() -> App.io.execute(() -> {
+                boolean ok = Sources.fetchIndex(url);
+                if (!ok) Sources.indexFile(url).delete();
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing()) { if (ok) Sources.indexFile(url).delete(); return; }   // cancelled while it was checked: nothing is kept
+                    save.setEnabled(true);
+                    if (!ok) { in.setError(App.t(R.string.sources_not_index)); return; }
+                    Sources.addIndex(url);
+                    dialog.dismiss();
+                    if (!isFinishing()) build();
+                });
+            }));
+        });
+    }
+
+    /** An http(s) address with a real host: a name with a dot ("example.com"), an IP address, or localhost. */
+    static boolean webAddress(String url) {
+        try {
+            java.net.URI u = new java.net.URI(url);
+            String host = u.getHost();
+            return ("https".equalsIgnoreCase(u.getScheme()) || "http".equalsIgnoreCase(u.getScheme())) && host != null
+                && (host.contains(".") || host.contains(":") || host.equalsIgnoreCase("localhost")) && !host.endsWith(".");
+        } catch (java.net.URISyntaxException e) {
+            return false;
+        }
     }
 }

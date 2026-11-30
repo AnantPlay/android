@@ -626,4 +626,32 @@
   };
   let n = 0;
   const t = setInterval(() => { try { sweep(); } catch (e) { } if (++n > 30) clearInterval(t); }, 1000);
+  // Subtitles a page's player has but has not downloaded (most load a file only once captions are turned on in them): its <track>
+  // elements and the .vtt / .srt addresses in its settings, with their labels, go to the app so its own player offers them (issue #37)
+  const subsSeen = new Set();
+  const harvest = () => {
+    if (!window.AnantPlay || !AnantPlay.subtitle) return;
+    const add = (u, label) => {
+      try { u = new URL(u.replace(/\\\//g, '/'), location.href).href; } catch (e) { return; }
+      // seek-bar pictures and chapter lists are .vtt files too: never subtitles
+      if (!/^https?:/.test(u) || /thumb|sprite|preview|storyboard|chapter|tiles?\b/i.test(u.split('?')[0]) || subsSeen.has(u) || subsSeen.size >= 12) return;
+      subsSeen.add(u);
+      AnantPlay.subtitle(u, (label || '').trim(), location.href);
+    };
+    document.querySelectorAll('track[src]').forEach(t => { if (!t.kind || /subtitles|captions/i.test(t.kind)) add(t.getAttribute('src'), t.label || t.srclang); });
+    const html = document.documentElement ? document.documentElement.innerHTML : '';
+    if (!/\.(vtt|srt)\b/i.test(html)) return;
+    // a player's track list: {"file": ".../en.vtt", "label": "English"} (either order, JSON slashes escaped or not)
+    for (const m of html.matchAll(/\{[^{}]{0,400}?\.(?:vtt|srt)\b[^{}]{0,400}?\}/gi)) {
+      if (/["']?kind["']?\s*:\s*["'](thumbnails|chapters|metadata|descriptions)["']/i.test(m[0])) continue;
+      const u = m[0].match(/["']?(?:file|src|url|path)["']?\s*:\s*["']([^"']+?\.(?:vtt|srt)(?:\?[^"']*)?)["']/i);
+      const l = m[0].match(/["']?(?:label|lang|language|srclang|name)["']?\s*:\s*["']([^"']{1,40})["']/i);
+      if (u) add(u[1], l && l[1]);
+    }
+    for (const m of html.matchAll(/https?:(?:\\?\/){2}[^"'\s<>()]+?\.(?:vtt|srt)(?:\?[^"'\s<>()]*)?(?=["'\s<>()])/gi)) add(m[0], '');
+  };
+  let h = 0;
+  const ht = setInterval(() => { try { harvest(); } catch (e) { } if (++h > 20) clearInterval(ht); }, 1500);
+  document.addEventListener('play', () => { try { harvest(); } catch (e) { } }, true);
+  document.addEventListener('DOMContentLoaded', () => { try { harvest(); } catch (e) { } });   // before the stream is handed over (0.7 s after it shows)
 })();

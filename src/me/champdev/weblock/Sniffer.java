@@ -106,7 +106,16 @@ final class Sniffer {
         String p = path(url);
         boolean hls = p.endsWith(".m3u8"), dash = p.endsWith(".mpd"), flv = p.endsWith(".flv");   // FLV: live sports pages (mpegts.js)
         if (hls || dash || flv) manifest(url, dash, headers);
-        else if ((p.endsWith(".vtt") || p.endsWith(".srt")) && subs.size() < 8 && !subs.contains(url)) subs.add(url);
+        else if ((p.endsWith(".vtt") || p.endsWith(".srt")) && subs.size() < 12 && !subs.contains(url)) subs.add(url);
+    }
+
+    /** What the page calls its subtitle files ("English"), by address: the player names them so and reads their language from it. */
+    final Map<String, String> subLabels = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A subtitle file the page's player has but did not download (frame.js reads it off the page). Any thread. */
+    void subtitle(String url, String label) {
+        if (!label.isEmpty()) subLabels.put(url, label);
+        if (subs.size() < 12 && !subs.contains(url)) subs.add(url);
     }
 
     /** A playlist the page downloaded under a URL with no .m3u8 in it (found by its first bytes). Any thread. */

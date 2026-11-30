@@ -165,7 +165,7 @@ public class WebActivity extends Activity {
             String name = getIntent().getStringExtra("name"), poster = getIntent().getStringExtra("poster");
             if (!History.isTmdb(image) && name != null && poster != null && poster.startsWith("http")
                 && History.same(History.titleOf(o.optString("title"), site)).equals(History.same(name))) image = poster;
-            History.record(site, siteUrl, web.getUrl(), o.optString("title"), image);
+            if (!getIntent().getBooleanExtra("live", false)) History.record(site, siteUrl, web.getUrl(), o.optString("title"), image);
         } catch (Exception ignored) { }
     });
 
@@ -605,9 +605,9 @@ public class WebActivity extends Activity {
         // Keep the page's own player quiet underneath
         web.evaluateJavascript("postMessage({fp:'pause',hold:1},'*');document.querySelectorAll('video,audio').forEach(m=>m.pause());var c=document.getElementById('fp-native');c&&c.remove()", null);
         Intent in = getIntent();
-        startActivityForResult(PlayerActivity.open(this, h.url, h.dash, hd, sniffer.subtitles(), String.valueOf(web.getTitle()))
+        startActivityForResult(PlayerActivity.open(this, h.url, h.dash, hd, sniffer.subtitles(), String.valueOf(web.getTitle())).putExtra("subLabels", new org.json.JSONObject(sniffer.subLabels).toString())
             .putExtra("pageTitle", String.valueOf(web.getTitle())).putExtra("pageUrl", String.valueOf(web.getUrl())).putExtra("site", site)
-            .putExtra("siteUrl", siteUrl).putExtra("image", lastPoster)
+            .putExtra("siteUrl", siteUrl).putExtra("image", lastPoster).putExtra("live", in.getBooleanExtra("live", false))
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
             .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)), REQ_PLAY);
     }
@@ -859,6 +859,11 @@ public class WebActivity extends Activity {
                     } catch (Exception ignored) { }
                 });
             } catch (Exception ignored) { }
+        }
+
+        // A frame's player has a subtitle file it has not downloaded (a <track>, its settings): offered like one it did (issue #37)
+        @JavascriptInterface public void subtitle(String url, String label, String page) {
+            if (url.matches("(?i)https?://.+")) sniffer.subtitle(url, label);
         }
 
         // A frame saw a playlist go by (found by its content): treat it like a .m3u8 / .mpd request

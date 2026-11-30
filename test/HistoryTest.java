@@ -1,5 +1,5 @@
 // SDK=~/Library/Android/sdk; org.json from maven (json-20231013.jar):
-// javac -implicit:none -cp "$SDK/platforms/android-34/android.jar:json.jar" -sourcepath src:build -d /tmp/history src/me/champdev/weblock/History.java test/HistoryTest.java && java -cp /tmp/history:json.jar me.champdev.weblock.HistoryTest
+// javac -implicit:none -cp "$SDK/platforms/android-34/android.jar:$(ls libs/*.jar | tr "\\n" :)json.jar" -sourcepath src:build -d /tmp/history src/me/champdev/weblock/History.java test/HistoryTest.java && java -cp /tmp/history:json.jar me.champdev.weblock.HistoryTest
 package me.champdev.weblock;
 
 public class HistoryTest {

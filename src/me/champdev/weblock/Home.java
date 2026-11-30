@@ -432,9 +432,15 @@ public class Home extends Activity {
 
         // sports on right now come first, the biggest 15 (all of them are on the Sports tab)
         long now = System.currentTimeMillis() / 1000;
-        eventRow(App.t(R.string.home_live_now), Events.top(eventsNow(now, null), 15), now);
+        List<Events.Event> live = eventsNow(now, null);
+        eventRow(App.t(R.string.home_live_now), Events.top(live, 15), now);
 
+        // Matches and channels are not Continue watching (entries kept from before they were left out): a live site, or one a match links to
+        java.util.Set<String> matchHosts = new java.util.HashSet<>();
+        for (Events.Event e : live) for (String[] l : e.links) matchHosts.add(Sites.hostOf(l[1]));
         List<History.Entry> history = History.list();
+        // a host a match links to counts only when it is no general streaming site (its films stay)
+        history.removeIf(e -> e.siteUrl != null && (Sites.live(e.siteUrl) || matchHosts.contains(Sites.hostOf(e.siteUrl)) && !Sites.general(e.siteUrl)));
         if (!history.isEmpty()) {
             col.addView(heading(App.t(R.string.home_continue_watching)));
             LinearLayout row = row();
@@ -467,6 +473,9 @@ public class Home extends Activity {
             titleRow(movies, country, "movie", "local=" + region, 1);
             titleRow(shows, country, "series", "local=" + region, 2);
         }
+        // The viewer's own AIOMetadata setup: the catalogs it shows on home, in its order
+        for (String[] c : Aio.rows())
+            titleRow(c[2], c[0].equals("movie") ? movies : c[0].equals("series") ? shows : c[0].startsWith("anime") ? anime : "", c[0].equals("movie") ? "movie" : "series", Aio.ROW + c[0] + "/" + c[1], -1);
         // The rows below the first screen are added a frame later, so Home shows up at once
         final int id = built;
         col.post(() -> { if (id == built && tab == 0) lowerHome(movies, shows, anime); });
@@ -1059,16 +1068,16 @@ public class Home extends Activity {
         col.addView(h);
         LinearLayout row = row();
         final int id = built;
-        boolean local = extra.startsWith("local=") || extra.startsWith("rank=");   // a bonus row: gone when its source is down, no error line
+        boolean local = extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW);   // a bonus row: gone when its source is down, no error line
         List<Catalog.Title> hit = Catalog.cached(type, extra);
-        if (hit != null && !(local && hit.isEmpty())) { fillPosters(row, hit, extra, moreTab); return; }
+        if (hit != null && !(local && hit.isEmpty())) { fillPosters(row, head, hit, extra, moreTab); return; }
         skeleton(row, posterW());
         App.io.execute(() -> {
             List<Catalog.Title> list = Catalog.list(type, extra);
             runOnUiThread(() -> {
                 if (id != built) return;
                 row.removeAllViews();
-                if (list != null && !list.isEmpty()) fillPosters(row, list, extra, moreTab);
+                if (list != null && !list.isEmpty()) fillPosters(row, head, list, extra, moreTab);
                 else if (local) {
                     col.removeView(h);
                     col.removeView((View) row.getParent());
@@ -1144,13 +1153,22 @@ public class Home extends Activity {
     }
 
     /** `extra` "genre=X": More opens the tab on that genre chip. moreTab -1: no More (the row is on that tab already). */
-    void fillPosters(LinearLayout row, List<Catalog.Title> list, String extra, int moreTab) {
+    void fillPosters(LinearLayout row, String head, List<Catalog.Title> list, String extra, int moreTab) {
+        if (extra.startsWith(Aio.ROW)) { posterRow(row, head, list, "movie", extra); return; }   // 15 and a More that opens all of the setup's list as a grid
         if (extra.startsWith("rank=")) {   // a language's New or Popular: 15 and a More that opens all of it as a grid
             String[] r = extra.substring(5).split(":", 2);
             posterRow(row, App.t(r[0].equals("new") ? R.string.home_new : R.string.home_popular) + "  " + r[1], list);
             View top = row.getChildAt(0);
             if (App.tv && top != null && autoFocus != null && getCurrentFocus() == autoFocus && above(top, autoFocus)) { top.requestFocus(); autoFocus = top; }
             return;
+        }
+        if (tab == 0 && extra.isEmpty() && !list.isEmpty()) {   // Home's Popular: not what the New row above shows (what is trending is mostly new)
+            List<Catalog.Title> fresh = Catalog.cached(list.get(0).type, "genre=" + Catalog.NEW);
+            java.util.Set<String> shown = new java.util.HashSet<>();
+            if (fresh != null) for (Catalog.Title t : fresh.subList(0, Math.min(14, fresh.size()))) shown.add(t.id);
+            List<Catalog.Title> rest = new ArrayList<>();
+            for (Catalog.Title t : list) if (!shown.contains(t.id)) rest.add(t);
+            list = rest;
         }
         for (Catalog.Title t : list.subList(0, Math.min(14, list.size()))) row.addView(posterCard(t, posterW()));
         if (moreTab < 0) return;
@@ -1174,8 +1192,13 @@ public class Home extends Activity {
 
     /** A sideways row of titles shows 15; a longer list ends in a More card that opens all of it as a grid, in the same order. */
     void posterRow(LinearLayout row, String name, List<Catalog.Title> list) {
+        posterRow(row, name, list, null, null);
+    }
+
+    /** `type` + `pages` (a Catalog list as loadPage takes it): the list goes on, so More opens a grid that keeps loading it as it is scrolled. */
+    void posterRow(LinearLayout row, String name, List<Catalog.Title> list, String type, String pages) {
         for (Catalog.Title t : list.subList(0, Math.min(15, list.size()))) row.addView(posterCard(t, posterW()));
-        if (list.size() > 15) row.addView(moreCard(v -> ListActivity.open(this, name, list)));
+        if (list.size() > 15 || pages != null && !list.isEmpty()) row.addView(moreCard(v -> ListActivity.open(this, name, list, type, pages)));
     }
 
     /** Movies, TV and Anime: the sites that carry them, then the native catalog (genre chips, posters, load more). */
@@ -1252,7 +1275,8 @@ public class Home extends Activity {
 
     /** Adds one page of posters to the grid; the next one (or more, for small pages) follows as the page is scrolled (nextPage). `id` drops answers for a screen that was rebuilt. */
     void loadPage(String type, String genre, int skip, LinearLayout holder, Grid grid, int id) {
-        String extra = (genre.isEmpty() ? "" : "genre=" + genre) + (genre.isEmpty() || skip == 0 ? "" : "&") + (skip == 0 ? "" : "skip=" + skip);
+        String extra = genre.startsWith(Aio.ROW) || genre.startsWith(Catalog.BRAND) ? genre + (skip == 0 ? "" : "&skip=" + skip)   // the setup's own list, a brand's whole list
+            : (genre.isEmpty() ? "" : "genre=" + genre) + (genre.isEmpty() || skip == 0 ? "" : "&") + (skip == 0 ? "" : "skip=" + skip);
         List<Catalog.Title> hit = Catalog.cached(type, extra);
         if (hit != null) { showPage(type, genre, skip, holder, grid, id, hit); return; }
         View loading = loadingTile(grid);   // a tile at the end of the grid while the page is on its way
@@ -1287,9 +1311,11 @@ public class Home extends Activity {
         holder.setTag(seen);
         for (Catalog.Title t : list) if (seen.add(t.id)) { grid.add(posterCard(t, grid.cell)); stepCards++; }
         if (firstCard != null) focusContent(firstCard);
-        if (list.isEmpty() || (!anime && list.size() < 20) || genre.equals(Catalog.NEW) || genre.startsWith(Catalog.PLATFORM)) return;   // New and a platform are one list
+        // The setup's lists page by what it served (its pages can lose a title without an IMDb id here) and end with an empty page
+        int served = list instanceof Aio.Page ? ((Aio.Page) list).served : -1;
+        if (served == 0 || served < 0 && (list.isEmpty() || (!anime && list.size() < 20) || genre.startsWith(Catalog.PLATFORM)) || genre.equals(Catalog.NEW)) return;   // New and a built-in platform are one list
         // No "Load more" button: pressing it removed the card the remote was on, so the focus went back to the tabs
-        Runnable next = () -> loadPage(type, genre, skip + (anime ? 20 : list.size()), holder, grid, id);
+        Runnable next = () -> loadPage(type, genre, skip + (served > 0 ? served : anime ? 20 : list.size()), holder, grid, id);
         if (stepCards < STEP_CARDS) { next.run(); return; }   // a source with pages of 20: several at once, the grid is compact
         nextPage = () -> { stepCards = 0; next.run(); };
         page.postDelayed(this::nearEnd, 300);   // a first page shorter than the screen asks for the next one at once
@@ -1398,7 +1424,7 @@ public class Home extends Activity {
     }
 
     void openEvent(String[] link) {
-        startActivity(WebActivity.open(this, link[0], WebActivity.originOf(link[1]) + "/", link[1]));
+        startActivity(WebActivity.open(this, link[0], WebActivity.originOf(link[1]) + "/", link[1]).putExtra("live", true));   // a match: not Continue watching
     }
 
     /** The channels hidden as offline: Restore all, or one of them. A restored channel is never hidden again. */
@@ -1842,6 +1868,11 @@ public class Home extends Activity {
         boolean local = Catalog.languages(region).length > 0;
         regionValue.setText(local ? new java.util.Locale("", region).getDisplayCountry() : App.t(App.prefs.getString("region", "").equals("-") ? R.string.home_off : R.string.warp_dns_auto));
         regionValue.setTextColor(local ? GREEN : MUTED);
+        single(R.drawable.ic_movie);
+        TextView aioValue = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_movie, "AIOMetadata", App.t(R.string.aio_help), aioValue, v -> Aio.edit(this, this::rebuild)));
+        aioValue.setText(Aio.host());
+        aioValue.setTextColor(Aio.own().isEmpty() ? MUTED : GREEN);
         section(App.t(R.string.home_connection), R.drawable.ic_shield);
         warpValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_shield_check, "WARP", App.t(R.string.home_warp_help), warpValue, v -> toggleWarp()));
@@ -2499,14 +2530,7 @@ public class Home extends Activity {
         letter.setGravity(Gravity.CENTER);
         art.addView(letter, new FrameLayout.LayoutParams(-1, -1));
         if (!t.poster.isEmpty()) loadImage(img, t.poster, letter, dp(w));
-        if (kindBadges()) {
-            TextView kind = text(App.t(t.anime ? R.string.home_tab_anime : t.series() ? R.string.home_kind_series : R.string.home_kind_movie), sp(11, 10), Color.WHITE, true);
-            kind.setPadding(u(8, 6), u(3, 2), u(8, 6), u(3, 2));
-            kind.setBackground(rounded(0xCC0E0C13, dp(6)));
-            FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-            kp.setMargins(u(7, 5), u(7, 5), 0, 0);
-            art.addView(kind, kp);
-        }
+        if (kindBadges()) cornerBadge(art, App.t(t.anime ? R.string.home_tab_anime : t.series() ? R.string.home_kind_series : R.string.home_kind_movie), Gravity.START, w);
         art.setBackground(rounded(colorFor(t.name), dp(10)));
         art.setClipToOutline(true);
         art.setContentDescription(t.name);
@@ -2525,10 +2549,43 @@ public class Home extends Activity {
         name.setPadding(dp(2), u(8, 6), dp(2), 0);
         card.addView(name);
         // always there, also empty, so every card in a row is the same height
-        card.addView(text((t.year.isEmpty() ? "" : t.year) + (t.rating.isEmpty() ? "" : (t.year.isEmpty() ? "" : "    ") + "\u2605 " + t.rating), sp(11, 10), MUTED, false));
-        ((TextView) card.getChildAt(2)).setPadding(dp(2), dp(1), dp(2), 0);
+        TextView info = text(infoLine(t), sp(11, 10), MUTED, false);
+        info.setSingleLine();
+        info.setEllipsize(TextUtils.TruncateAt.END);
+        info.setPadding(dp(2), dp(1), dp(2), 0);
+        card.addView(info);
+        if (t.age.isEmpty() && Aio.on() && t.id.startsWith("tt")) {   // not the setup's list (or no age rating in it): the title's page there (asked when the card comes near the screen)
+            Runnable ask = () -> Aio.details(t, () -> info.setText(infoLine(t)));
+            if (!lazyImages()) ask.run();
+            else {
+                lazy.add(new Object[]{img, ask});
+                if (lazy.size() == 1) img.post(this::checkLazy);
+            }
+        }
         if (firstCard == null) firstCard = art;
         return card;
+    }
+
+    /** Under a poster: year, IMDb stars and (AIOMetadata) the age rating for the viewer's country, those it has. */
+    static String infoLine(Catalog.Title t) {
+        List<String> parts = new ArrayList<>();
+        if (!t.year.isEmpty()) parts.add(t.year);
+        if (!t.rating.isEmpty()) parts.add("\u2605 " + t.rating);
+        if (!t.age.isEmpty()) parts.add(t.age);
+        return String.join("    ", parts);
+    }
+
+    /** A small dark label in a top corner of a poster (`side` = Gravity.START or END), at most half its width. */
+    void cornerBadge(FrameLayout art, String label, int side, int w) {
+        TextView b = text(label, sp(11, 10), Color.WHITE, true);
+        b.setPadding(u(8, 6), u(3, 2), u(8, 6), u(3, 2));
+        b.setBackground(rounded(0xCC0E0C13, dp(6)));
+        b.setSingleLine();
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setMaxWidth(dp(w / 2));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | side);
+        lp.setMargins(u(7, 5), u(7, 5), u(7, 5), 0);
+        art.addView(b, lp);
     }
 
     /** Refreshes the WARP and ad block state shown on the Home chips and in Settings (whichever is on screen). */

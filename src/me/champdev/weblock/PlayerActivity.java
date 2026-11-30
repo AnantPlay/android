@@ -1194,12 +1194,16 @@ public class PlayerActivity extends Activity {
         if (!mime.isEmpty()) item.setMimeType(mime);
         List<MediaItem.SubtitleConfiguration> subs = subList = new ArrayList<>();
         List<String> found = getIntent().getStringArrayListExtra("subs");
+        org.json.JSONObject labels;   // what the page called them ("English"), for the files read off the page
+        try { labels = new org.json.JSONObject(String.valueOf(getIntent().getStringExtra("subLabels"))); } catch (org.json.JSONException e) { labels = new org.json.JSONObject(); }
         for (int i = 0; found != null && i < found.size(); i++) {
-            String s = found.get(i);
+            String s = found.get(i), label = labels.optString(s);
+            String lang = SubFetch.fileLanguage(s);
+            if (lang == null && !label.isEmpty()) lang = SubFetch.fileLanguage("/" + label.replaceAll("[^A-Za-z]+", "-") + ".vtt");   // "English", "en"
             subs.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(s))
                 .setMimeType(Sniffer.path(s).endsWith(".srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_VTT)
-                .setLanguage(SubFetch.fileLanguage(s))   // so the Auto subtitles language finds the site's own file
-                .setLabel(App.t(R.string.player_subs_file, i + 1, fileName(s))).build());
+                .setLanguage(lang)   // so the Auto subtitles language finds the site's own file
+                .setLabel(label.isEmpty() ? App.t(R.string.player_subs_file, i + 1, fileName(s)) : label).build());
         }
         item.setSubtitleConfigurations(subs);
 
@@ -1290,19 +1294,22 @@ public class PlayerActivity extends Activity {
             @Override public void onPlayerError(PlaybackException e) {
                 Log.w(TAG, "playback error", e);
                 boolean refused = false;   // only the stream's own page can play it: the server said no to this player (401, 403), or what came is not video
+                int status = 0;            // the server's answer, for the message: 403 (a token ran out) and 451 (blocked where you are) need different fixes
                 // which request failed and how: the answer's status, its address and what was sent with it
                 for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                     if (c instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
                         androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException r = (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) c;
                         refused |= r.responseCode == 401 || r.responseCode == 403;
+                        status = r.responseCode;
                         Log.w(TAG, "FAILED " + r.responseCode + " " + r.dataSpec.uri + " sent " + r.dataSpec.httpRequestHeaders.keySet() + " + " + getIntent().getStringExtra("headers")
                             + " answer " + r.headerFields.get("content-type") + " server " + r.headerFields.get("server"));
                     } else if (c instanceof androidx.media3.datasource.HttpDataSource.HttpDataSourceException) {
                         Log.w(TAG, "FAILED " + c + " " + ((androidx.media3.datasource.HttpDataSource.HttpDataSourceException) c).dataSpec.uri);
                     } else if (c instanceof androidx.media3.common.ParserException) { refused |= ((androidx.media3.common.ParserException) c).contentIsMalformed; Log.w(TAG, "FAILED parse " + c.getMessage() + " stream " + getIntent().getStringExtra("url")); }
                 }
+                if (reconnect(e)) return;
                 // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
-                Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, e.getErrorCodeName()),
+                Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, status > 0 ? "HTTP " + status : e.getErrorCodeName()),
                     Toast.LENGTH_LONG).show();
                 setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0));
                 finish();
@@ -1486,6 +1493,36 @@ public class PlayerActivity extends Activity {
         if (pending >= 0 && player != null) player.seekTo(pending);
         pending = -1;
         update();
+    }
+
+    static final long[] RETRY_WAIT = {2000, 4000, 8000, 15000, 30000};
+    int retries;          // reconnects since the stream last played for a while
+    long lastRetryAt;
+
+    /**
+     * A TV channel that stops (its link's token ran out after some minutes: "bad HTTP status", or the stream fell behind its live
+     * window) is opened again from the channel's own link, at the live edge, without leaving the player. Five tries, waiting longer
+     * each time; two quiet minutes after a reconnect start the count over, so a channel that drops every few minutes keeps going.
+     */
+    boolean reconnect(PlaybackException e) {
+        boolean behind = e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
+        if (!getIntent().hasExtra("mime") && !behind) return false;   // a site's stream: its page decides (it falls back to the site's player)
+        if (readyAt == 0 && !behind) return false;   // refused from the start (region, dead link): no use asking again
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRetryAt > 120000) retries = 0;
+        if (retries >= RETRY_WAIT.length || isFinishing()) return false;
+        long wait = behind ? 0 : RETRY_WAIT[retries];
+        retries++;
+        lastRetryAt = now + wait;
+        say(App.t(R.string.player_reconnecting, retries, RETRY_WAIT.length), wait + 3000);
+        App.main.postDelayed(() -> {
+            if (isFinishing() || player == null) return;
+            if (behind) player.seekToDefaultPosition();
+            else player.setMediaItem(mediaItem.build());   // the channel's own link: a fresh token, the live edge
+            player.prepare();
+            player.play();
+        }, wait);
+        return true;
     }
 
     void say(String s) {
@@ -2756,7 +2793,7 @@ public class PlayerActivity extends Activity {
         long dur = player.getDuration(), pos = player.getCurrentPosition();
         if (pos < 10000 && startedAt > 10000) return;
         if (dur != C.TIME_UNSET && !player.isCurrentMediaItemLive() && pos < dur - 30000) resume.put(base, pos); else resume.remove(base);
-        if (dur != C.TIME_UNSET && dur > 0 && !player.isCurrentMediaItemLive() && !getIntent().hasExtra("mime")) {
+        if (dur != C.TIME_UNSET && dur > 0 && !player.isCurrentMediaItemLive() && !getIntent().hasExtra("mime") && !getIntent().getBooleanExtra("live", false)) {
             Intent in = getIntent();
             // The page's own capture may not have made its entry yet (the player opened first): make it, or there is nowhere to keep the place
             if (in.getStringExtra("siteUrl") != null && in.getStringExtra("pageUrl") != null)

@@ -247,4 +247,7 @@
     <string name="home_live_badge">مباشر</string>
     <string name="home_event_sites">%1$d مواقع</string>
     <string name="home_sports_channels">قنوات رياضية</string>
+    <string name="aio_help">رابط AIOMetadata الخاص بك (من صفحة Configure): تعرض صفحات العناوين صوره وشعاره وطاقم التمثيل والتصنيف العمري، وتعرض الصفحة الرئيسية كتالوجاته. فارغ: الإعداد العام الخاص بالتطبيق.</string>
+    <string name="aio_bad">تعذّر استخدام هذا الرابط. الصق رابط manifest الذي أعطاك إياه AIOMetadata بعد حفظ إعداداتك.</string>
+    <string name="aio_default">مدمج</string>
 </resources>

@@ -79,6 +79,15 @@ public class TitleActivity extends Home {
         name.setMaxLines(3);
         name.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(name);
+        if (!t.logo.isEmpty()) {   // AIOMetadata: the title's own logo takes the name's place once it is here (the name stays for screen readers)
+            ImageView logo = new ImageView(this);
+            logo.setAdjustViewBounds(true);
+            logo.setMaxHeight(dp(App.tv ? 84 : 56));
+            logo.setScaleType(ImageView.ScaleType.FIT_START);
+            logo.setContentDescription(t.name);
+            info.addView(logo, 0, new LinearLayout.LayoutParams(-1, -2));   // full width: a picture still 0 wide is never loaded (Home.checkLazy)
+            loadImage(logo, t.logo, name, dp(380));
+        }
         List<String> meta = new ArrayList<>();
         if (!t.year.isEmpty() && !t.year.equals("null")) meta.add(t.year);
         if (!t.runtime.isEmpty()) meta.add(t.runtime);
@@ -90,13 +99,14 @@ public class TitleActivity extends Home {
         metaRow.setPadding(0, dp(6), 0, 0);
         metaRow.addView(text(String.join("  ·  ", meta), sp(15, 13), MUTED, false));
         if (!t.rating.isEmpty() && imdb) metaRow.addView(badge("IMDb", t.rating, 0xFFF5C518, 0xFF000000, 0));
+        if (!t.age.isEmpty()) metaRow.addView(badge(t.age, null, 0, 0, 0));   // AIOMetadata's, at once
         info.addView(metaRow);
         if (imdb) App.io.execute(() -> {
             String[] r = Catalog.ratings(t.id, App.region());
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (!r[0].isEmpty()) metaRow.addView(badge(null, r[0], 0, 0, R.drawable.ic_tomato));
-                if (!r[1].isEmpty()) metaRow.addView(badge(r[1], null, 0, 0, 0));
+                if (!r[1].isEmpty() && t.age.isEmpty()) metaRow.addView(badge(r[1], null, 0, 0, 0));
             });
         });
         if (!t.genres.isEmpty()) {
@@ -215,6 +225,8 @@ public class TitleActivity extends Home {
         col.addView(scroller);
         if (firstCard == null) firstCard = watch;
 
+        if (!t.people.isEmpty()) castRow();   // above the sites: a movie's sites are a grid that ends the page
+
         // The sites that carry this kind of title: tap one and its own search box is filled in with the title
         List<Sites.Site> sites = options();
         if (sites.isEmpty()) sourcesNote(Sources.SITES);
@@ -233,8 +245,47 @@ public class TitleActivity extends Home {
             }
         }
         if (t.series() && !t.episodes.isEmpty()) episodes();
+        similarRows();
         if (App.tv && refocus && !watch.requestFocus()) col.post(watch::requestFocus);
         refocus = false;
+    }
+
+    /** AIOMetadata's cast: round photos with name and role in a sideways row; OK on one lists what else they are in. */
+    void castRow() {
+        col.addView(heading(App.t(R.string.title_cast)));
+        LinearLayout row = row();
+        int size = App.tv ? 96 : 72;
+        for (String[] p : t.people) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setLayoutParams(cardParams(size + 24, 0));
+            FrameLayout face = new FrameLayout(this);
+            face.setBackground(rounded(colorFor(p[0]), dp(size / 2)));
+            face.setClipToOutline(true);
+            TextView letter = text(p[0].substring(0, 1).toUpperCase(), sp(28, 22), 0x55FFFFFF, true);
+            letter.setGravity(Gravity.CENTER);
+            face.addView(letter, new FrameLayout.LayoutParams(-1, -1));
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            face.addView(img, new FrameLayout.LayoutParams(-1, -1));
+            if (!p[2].isEmpty()) loadImage(img, p[2], letter, dp(size));
+            face.setContentDescription(p[1].isEmpty() ? p[0] : p[0] + ", " + p[1]);
+            focusable(face, dp(size / 2));
+            // OK on a person: their movies, page after page (their series would be mostly talk shows they visited)
+            String pages = Aio.person("movie", p[0]);
+            if (pages != null) face.setOnClickListener(v -> ListActivity.open(this, p[0], new ArrayList<>(), "movie", pages));
+            card.addView(face, new LinearLayout.LayoutParams(dp(size), dp(size)));
+            for (int i = 0; i < 2; i++) {
+                TextView line = text(p[i], sp(i == 0 ? 13 : 12, i == 0 ? 12 : 11), i == 0 ? TEXT : MUTED, false);
+                line.setSingleLine();
+                line.setEllipsize(TextUtils.TruncateAt.END);
+                line.setGravity(Gravity.CENTER_HORIZONTAL);
+                line.setPadding(0, dp(i == 0 ? 6 : 1), 0, 0);
+                card.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            row.addView(card);
+        }
     }
 
     void episodes() {
@@ -260,6 +311,9 @@ public class TitleActivity extends Home {
         sc.setPadding(slack, 0, slack, dp(6));
         sc.addView(seasons);
         col.addView(sc);
+        epBox = new LinearLayout(this);   // the episodes' own box: later pages go in it, above the rows that end the page
+        epBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(epBox);
 
         // A page of episodes at a time: a daily soap has 2000 in one season, and a row (with its picture) for each ran the device out of memory.
         // The next page is added below as the page is scrolled to its end (no button: it took the remote's focus away when it went).
@@ -304,8 +358,58 @@ public class TitleActivity extends Home {
             row.setBackground(rounded(CARD, dp(14)));
             focusable(row, dp(14));
             row.setOnClickListener(v -> watch(e));
-            col.addView(row);
+            epBox.addView(row);
         }
+    }
+
+    LinearLayout epBox;
+
+    /**
+     * The page ends in titles like this one: AIOMetadata's More like this, the same genre, the lead's other titles, and what is new
+     * from its country (movies for a movie, series for a series). A row that comes back empty goes; More pages on where the list does.
+     */
+    void similarRows() {
+        String type = t.series() ? "series" : "movie", kind = App.t(t.series() ? R.string.home_tab_tv : R.string.home_tab_movies);
+        List<String[]> rows = new ArrayList<>();   // {heading, quieter part, Catalog extra, what More pages through ("" none)}
+        if (Aio.catalog(type, "aiom.similar") != null) {
+            String like = Aio.ROW + type + "/aiom.similar/similar=" + t.id;
+            rows.add(new String[]{App.t(R.string.player_more_like), "", like, like});
+        }
+        String genre = t.genres.split(" \u00B7 ")[0].trim();
+        if (!genre.isEmpty()) rows.add(new String[]{genre, kind, "genre=" + genre, genre});
+        // the lead's movies, also under a series: a person's series are mostly talk shows they visited (they come without genres)
+        String lead = t.people.isEmpty() ? null : Aio.person("movie", t.people.get(0)[0]);
+        if (lead != null) rows.add(new String[]{t.people.get(0)[0], App.t(R.string.home_tab_movies), lead, lead});
+        String cc = countryCode(t.country);
+        if (cc != null && Catalog.languages(cc).length > 0)
+            rows.add(new String[]{kind, new java.util.Locale("", cc).getDisplayCountry(), "local=" + cc, ""});
+        final int at = built;
+        for (String[] r : rows) {
+            android.view.View h = heading(r[0], r[1]);
+            col.addView(h);
+            LinearLayout row = row();
+            skeleton(row, posterW());
+            App.io.execute(() -> {
+                List<Catalog.Title> got = Catalog.list(type, r[2]);
+                runOnUiThread(() -> {
+                    if (at != built) return;
+                    List<Catalog.Title> list = new ArrayList<>();
+                    // not this title, nor talk shows and news (an actor's guest spots count as their series)
+                    if (got != null) for (Catalog.Title x : got) if (!x.id.equals(t.id) && !x.genres.matches("(?i).*\\b(Talk|News)\\b.*")) list.add(x);
+                    row.removeAllViews();
+                    if (list.isEmpty()) { col.removeView(h); col.removeView((android.view.View) row.getParent()); return; }
+                    posterRow(row, r[0], list, type, r[3].isEmpty() ? null : r[3]);
+                });
+            });
+        }
+    }
+
+    /** "India" or "India, United States" -> "IN" (the first); null when it is no country name. */
+    static String countryCode(String names) {
+        String first = names == null ? "" : names.split(",")[0].trim();
+        for (String cc : java.util.Locale.getISOCountries())
+            if (!first.isEmpty() && new java.util.Locale("", cc).getDisplayCountry(java.util.Locale.ENGLISH).equalsIgnoreCase(first)) return cc;
+        return first.equalsIgnoreCase("USA") ? "US" : first.equalsIgnoreCase("UK") ? "GB" : null;
     }
 
     /** If the open season has more episodes than are shown, the next page is added when the page is scrolled near its end. */

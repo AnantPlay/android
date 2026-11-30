@@ -100,7 +100,7 @@ final class History {
 
     /** Records a page if it looks like a movie/episode/stream page; the same title on the same site (another server, a year added) updates in place. */
     static void record(String site, String siteUrl, String url, String rawTitle, String image) {
-        if (!isContent(url) || rawTitle == null) return;
+        if (!isContent(url) || rawTitle == null || Sites.live(siteUrl)) return;   // a match or a channel is live: nothing to continue
         String title = titleOf(rawTitle, site);
         String episode = episode(url, rawTitle);
         if (title.isEmpty()) return;

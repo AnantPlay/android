@@ -79,6 +79,33 @@ final class Sites {
         return site != null && site.optString("anime").contains("{audio}");
     }
 
+    /**
+     * Whether a site is for live sports or TV only (in the Sports or Live TV list and no other, also under another ending:
+     * matchora.pro is matchora.st): what plays there is not Continue watching.
+     */
+    static boolean live(String siteUrl) {
+        if (siteUrl == null) return false;
+        String key = name(hostOf(siteUrl));
+        boolean live = false;
+        for (Map.Entry<String, List<Site>> c : load().entrySet())
+            for (Site s : c.getValue())
+                if (s.url != null && name(hostOf(s.url)).equals(key)) {
+                    if (!c.getKey().equals(Cats.SPORTS) && !c.getKey().equals(Cats.LIVE)) return false;
+                    live = true;
+                }
+        return live;
+    }
+
+    /** Whether a site is in one of the lists for movies, series, anime or more (any but Sports and Live TV), under any ending. */
+    static boolean general(String siteUrl) {
+        if (siteUrl == null) return false;
+        String key = name(hostOf(siteUrl));
+        for (Map.Entry<String, List<Site>> c : load().entrySet())
+            if (!c.getKey().equals(Cats.SPORTS) && !c.getKey().equals(Cats.LIVE))
+                for (Site s : c.getValue()) if (s.url != null && name(hostOf(s.url)).equals(key)) return true;
+        return false;
+    }
+
     static String hostOf(String url) {
         return String.valueOf(Uri.parse(url).getHost()).replaceFirst("^www\\.", "");
     }
