@@ -442,15 +442,23 @@ public class TitleActivity extends Home {
         }
         if (t.anime && (row == null || row.isEmpty())) row = Sites.load().get(Cats.TV);
         if (row != null) {
-            // the sites that open the title (or episode) directly come first, the list's order kept within each half
-            String kind = t.anime ? "anime" : t.series() ? "tv" : "movie";
+            // the sites checked to play in the app first ("stable" in the title links), then by how far the app takes you there:
+            // the episode's own page, then the title's, then a search for the name; 4K first within each, the list's order after that
+            String[] kinds = t.anime ? new String[]{"anime", "episode", "tv"} : t.series() ? new String[]{"episode", "tv"} : new String[]{"movie"};
             row = new ArrayList<>(row);
-            row.sort(java.util.Comparator.comparing(s -> !Sites.hasLink(s.url, kind)));
+            row.sort(java.util.Comparator.comparingInt(s -> -((Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0))));
         }
         List<Sites.Site> out = new ArrayList<>();
         out.addAll(Sites.favorites());
         if (row != null) for (Sites.Site s : row) if (!Sites.has(out, s.url) && out.size() < 30) out.add(s);
         return out;
+    }
+
+    /** A site's rank: each link kind it has, the first of `kinds` weighing most (4, 2, 1). */
+    static int support(String siteUrl, String[] kinds) {
+        int score = 0;
+        for (int i = 0; i < kinds.length; i++) if (Sites.hasLink(siteUrl, kinds[i])) score += 1 << (kinds.length - 1 - i);
+        return score;
     }
 
     /** The site picked last time for this kind (anime keeps its own), else the first option. */

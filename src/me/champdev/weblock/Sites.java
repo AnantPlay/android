@@ -73,6 +73,12 @@ final class Sites {
         return site != null && !site.optString(key).isEmpty();
     }
 
+    /** Whether the title-links table marks the site as checked to play in the app ("stable": true). */
+    static boolean stable(String siteUrl) {
+        org.json.JSONObject site = rules(siteUrl);
+        return site != null && site.optBoolean("stable");
+    }
+
     /** Whether the site's anime address says Sub or Dub. */
     static boolean hasAudioLink(String siteUrl) {
         org.json.JSONObject site = rules(siteUrl);

@@ -194,15 +194,20 @@ public class PlayerActivity extends Activity {
             i -> new String[]{list.get(i).name, list.get(i).logo}, i -> { if (list.get(i) != me) playChannel(list.get(i)); }, at - from);
     }
 
-    /** More like this (Recs): titles of the same kind as the one playing, as a strip; a movie with none gets the popular ones. Picking one opens its page. */
+    /**
+     * More like this: AIOMetadata's similar titles (the title page's row), else Recs (same language and genres), as a strip;
+     * a movie with none gets the popular ones. Picking one opens its page.
+     */
     void moreShelf() {
         String imdb = getIntent().getStringExtra("imdb"), type = getIntent().getBooleanExtra("series", false) ? "series" : "movie";
         say(App.t(R.string.home_loading));
         App.io.execute(() -> {
-            List<Catalog.Title> like = Recs.like(imdb, type);
+            List<Catalog.Title> like = Aio.catalog(type, "aiom.similar") != null ? Catalog.list(type, Aio.ROW + type + "/aiom.similar/similar=" + imdb) : null;
+            if (like == null || like.isEmpty()) like = Recs.like(imdb, type);
+            List<Catalog.Title> found = like;
             runOnUiThread(() -> {
                 if (isFinishing() || player == null) return;
-                if (!like.isEmpty()) moreShelf(like, App.t(R.string.player_more_like));
+                if (!found.isEmpty()) moreShelf(found, App.t(R.string.player_more_like));
                 else if (seriesInfo == null) popularShelf();
                 else say(App.t(R.string.home_nothing_here));
             });
@@ -519,7 +524,7 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        if (!App.tv) {   // a TV has More, Home
+        if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
             top.addView(house);
         }

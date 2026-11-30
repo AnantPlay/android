@@ -70,7 +70,8 @@ public class App extends Application {
         // Phones and tablets (touchscreen, not in TV mode) are never "tv", whichever APK was installed
         boolean looksLikeTv = getSystemService(UiModeManager.class).getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION
             || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
-        tv = !flavor.equals("android") && looksLikeTv;
+        // Mac and Windows (big landscape screen, keyboard and mouse) get the TV layout too
+        tv = !flavor.equals("android") && (looksLikeTv || mac);
 
         // WebLock kept one locked URL; carry it over as a favorite
         String old = getSharedPreferences("weblock", MODE_PRIVATE).getString("url", null);
