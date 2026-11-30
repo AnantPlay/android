@@ -12,6 +12,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 - **More like this.** A title page ends with similar titles, more of its genre, the lead actor's films, and what is new from its country.
 - **Home shows what is new in your country**: the Movies and TV rows for your country are the newest releases in its languages.
 - **Popular is what is watched this week**, so it no longer looks like New.
+- **Right click on a PC** (AnantPlay for Windows and Mac) opens a card's options, the same as holding OK.
 
 ### 🐛 Fixed
 - **WARP: "helper exited" on some TVs and Fire TV sticks.** The WARP helper stopped at once on devices that start it without an open input. It now keeps running there, and if it ever stops early the WARP log says how (exit code and device type). ([#20](https://github.com/AnantPlay/android/issues/20))
