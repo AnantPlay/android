@@ -655,3 +655,45 @@
   document.addEventListener('play', () => { try { harvest(); } catch (e) { } }, true);
   document.addEventListener('DOMContentLoaded', () => { try { harvest(); } catch (e) { } });   // before the stream is handed over (0.7 s after it shows)
 })();
+
+// Overlay ads (top frame): an ad script puts its picture in a frame, inside a box fixed over everything at the highest
+// z-index there is, added straight to <body> or <html>: fake dialogs ("install this browser to unlock", "I'm not a robot"),
+// in-page "notifications". Their hosts change every few days, so no blocklist has them: the box gives them away.
+// It is hidden and its frames emptied (their scripts stop) as soon as it shows up, and again whenever the script brings it
+// back. Only a box whose frames the script wrote itself (srcdoc, or no address): a consent dialog sits the same way, but
+// its frame loads from its provider, and hiding it would leave the page locked behind it. A site's own dialog is part of
+// its page and carries no frame, a player is never fixed on top of everything, and the app's own button (#fp-native) is
+// left alone.
+(() => {
+  if (window !== top || window.__fpAds) return;
+  window.__fpAds = 1;
+  const frames = el => [...el.querySelectorAll('iframe'), ...(el.shadowRoot ? el.shadowRoot.querySelectorAll('iframe') : [])];
+  const written = f => f.hasAttribute('srcdoc') || !/^https?:/i.test(f.getAttribute('src') || '');
+  const isAd = el => {
+    if (!(el instanceof HTMLElement) || el.id.startsWith('fp-')) return false;
+    const s = getComputedStyle(el);
+    if (s.position !== 'fixed' || !(+s.zIndex >= 2147483000) || s.display === 'none') return false;
+    const fs = frames(el);
+    return fs.length > 0 && fs.every(written) && !el.querySelector('video');
+  };
+  const look = el => {
+    try {
+      if (!isAd(el)) return;
+      el.style.setProperty('display', 'none', 'important');
+      for (const f of frames(el)) { f.removeAttribute('srcdoc'); f.src = 'about:blank'; }
+    } catch (e) { }
+  };
+  // every 2 s for a box restyled after it was added
+  setInterval(() => { for (const p of [document.documentElement, document.body]) if (p) for (const el of p.children) look(el); }, 2000);
+  // and at once when added (its style may be set a moment later: look again then). This runs before the page has an
+  // <html>, so the document is watched for it, and <html> for <body>, as each one comes.
+  const watch = () => { for (const p of [document, document.documentElement, document.body]) if (p) added.observe(p, { childList: true }); };
+  const added = new MutationObserver(ms => {
+    for (const m of ms) for (const n of m.addedNodes) {
+      if (n === document.documentElement || n === document.body) { watch(); continue; }
+      look(n);
+      setTimeout(() => look(n), 250);
+    }
+  });
+  watch();
+})();
