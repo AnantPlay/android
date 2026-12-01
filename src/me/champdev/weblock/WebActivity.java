@@ -1074,6 +1074,7 @@ public class WebActivity extends Activity {
             toast(App.t(R.string.web_cf_blocked, key));
             Warp.route(false, v::reload);
         } else if (title.startsWith("Just a moment")) {
+            Sites.markCloudflare(siteUrl);   // listed last from now on
             toast(App.t(App.tv ? R.string.web_cf_check_tv : R.string.web_cf_check));
         }
     }

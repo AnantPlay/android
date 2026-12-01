@@ -73,6 +73,20 @@ final class Sites {
         return site != null && !site.optString(key).isEmpty();
     }
 
+    /**
+     * Sites that make you pass Cloudflare's "verify you are human" check first: marked in the title links ("cloudflare": true) or
+     * seen by the app (a "Just a moment" page). Listed last. By name, so a move to a new ending keeps the mark.
+     */
+    static boolean cloudflare(String siteUrl) {
+        org.json.JSONObject site = rules(siteUrl);
+        return site != null && site.optBoolean("cloudflare") || App.prefs.getString("cfSites", "|").contains("|" + name(hostOf(siteUrl)) + "|");
+    }
+
+    static void markCloudflare(String siteUrl) {
+        String list = App.prefs.getString("cfSites", "|"), key = "|" + name(hostOf(siteUrl)) + "|";
+        if (!list.contains(key)) App.prefs.edit().putString("cfSites", list + key.substring(1)).apply();
+    }
+
     /** Whether the title-links table marks the site as checked to play in the app ("stable": true). */
     static boolean stable(String siteUrl) {
         org.json.JSONObject site = rules(siteUrl);

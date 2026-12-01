@@ -446,7 +446,8 @@ public class TitleActivity extends Home {
             // the episode's own page, then the title's, then a search for the name; 4K first within each, the list's order after that
             String[] kinds = t.anime ? new String[]{"anime", "episode", "tv"} : t.series() ? new String[]{"episode", "tv"} : new String[]{"movie"};
             row = new ArrayList<>(row);
-            row.sort(java.util.Comparator.comparingInt(s -> -((Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0))));
+            // a site with Cloudflare's "verify you are human" check goes last
+            row.sort(java.util.Comparator.comparingInt(s -> Sites.cloudflare(s.url) ? 1000 : -((Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0))));
         }
         List<Sites.Site> out = new ArrayList<>();
         out.addAll(Sites.favorites());
