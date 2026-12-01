@@ -7,6 +7,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 ### ✨ New
 - **Real full screen on Mac**: the player's full screen button fills the whole screen (no title bar, no Dock). Press it again, or leave the player, to go back. Needs the new AnantPlay for Mac download.
 - **Sites that make you prove you are human come last**: a site whose page or player shows Cloudflare's "verify you are human" check moves to the end of a title's list of sites. The app also learns it when a site shows that check.
+- **Rows load as you get to them**: on every tab a row asks for its titles only when it comes near the screen, so a tab opens faster and uses less data.
 - **A message when the connection is gone**: if WARP cannot connect, or the internet is down, a message says so and asks you to check it and restart the app.
 
 ### 🐛 Fixed
