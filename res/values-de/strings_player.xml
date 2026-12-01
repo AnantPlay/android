@@ -30,6 +30,8 @@
     <string name="player_restart">Von Anfang an abspielen</string>
     <string name="player_portrait">Hochformat</string>
     <string name="player_full_screen">Vollbild</string>
+    <string name="player_exit_full_screen">Vollbild beenden</string>
+    <string name="player_full_screen_failed">Vollbild braucht das neueste AnantPlay-Installationsprogramm</string>
     <string name="player_subs_file">Untertitel %1$d (%2$s)</string>
     <string name="player_channel_offline">Der Sender ist offline (%1$s)</string>
     <string name="player_cant_play">AnantPlayer kann das nicht abspielen (%1$s), zurück zur Seite</string>

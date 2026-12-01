@@ -597,8 +597,8 @@ public class PlayerActivity extends Activity {
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
         chipMore = chip(R.drawable.ic_p_tune, this::more);
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
-        chipRotate = chip(R.drawable.ic_p_fullscreen, () -> setRequestedOrientation(landscape()
-            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE));
+        chipRotate = chip(R.drawable.ic_p_fullscreen, () -> { if (App.mac) pcFullScreen(!pcFull); else setRequestedOrientation(landscape()
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); });
         bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         controls = overlay;
@@ -1048,8 +1048,9 @@ public class PlayerActivity extends Activity {
         if (sp != 1f) info.add(speedLabel(sp));
         epLine.setText(String.join("  \u00B7  ", info));
         epLine.setVisibility(info.isEmpty() ? View.GONE : View.VISIBLE);
-        ((ImageView) chipRotate.getChildAt(0)).setImageResource(landscape() ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
-        show(chipRotate, !App.tv, App.t(landscape() ? R.string.player_portrait : R.string.player_full_screen));
+        boolean full = App.mac ? pcFull : landscape();
+        ((ImageView) chipRotate.getChildAt(0)).setImageResource(full ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
+        show(chipRotate, !App.tv || PC_CAN_FULL, App.t(!full ? R.string.player_full_screen : App.mac ? R.string.player_exit_full_screen : R.string.player_portrait));
         fitChips();
     }
 
@@ -1194,7 +1195,7 @@ public class PlayerActivity extends Activity {
 
         // IPTV passes its own media type ("" = let ExoPlayer read it off the URL); pages hand over HLS, DASH or a live FLV
         String mime = getIntent().hasExtra("mime") ? getIntent().getStringExtra("mime") : getIntent().getBooleanExtra("dash", false) ? MimeTypes.APPLICATION_MPD
-            : Sniffer.path(url).endsWith(".flv") ? MimeTypes.VIDEO_FLV : MimeTypes.APPLICATION_M3U8;
+            : Sniffer.path(url).endsWith(".flv") ? MimeTypes.VIDEO_FLV : Sniffer.path(url).endsWith(".mp4") ? MimeTypes.VIDEO_MP4 : MimeTypes.APPLICATION_M3U8;
         MediaItem.Builder item = mediaItem = new MediaItem.Builder().setUri(url);
         if (!mime.isEmpty()) item.setMimeType(mime);
         List<MediaItem.SubtitleConfiguration> subs = subList = new ArrayList<>();
@@ -1359,6 +1360,23 @@ public class PlayerActivity extends Activity {
                 : i);
         }
         return out;
+    }
+
+    boolean pcFull;   // Mac, Windows: the window fills the screen for the player
+
+    /** A Mac or Windows runtime that has Android's desktop-window full screen call (Activity.requestFullscreenMode): the button shows. */
+    static final boolean PC_CAN_FULL = pcCanFull();
+    static boolean pcCanFull() {
+        if (App.mac) for (java.lang.reflect.Method m : android.app.Activity.class.getMethods()) if (m.getName().equals("requestFullscreenMode")) return true;
+        return false;
+    }
+
+    /** Mac and Windows: the window fills the whole screen (no title bar, Dock or taskbar) or goes back. */
+    void pcFullScreen(boolean on) {
+        requestFullscreenMode(on ? FULLSCREEN_MODE_REQUEST_ENTER : FULLSCREEN_MODE_REQUEST_EXIT, new android.os.OutcomeReceiver<Void, Throwable>() {
+            @Override public void onResult(Void v) { pcFull = on; if (!isDestroyed()) refreshChips(); }
+            @Override public void onError(Throwable t) { if (on) say(App.t(R.string.player_full_screen_failed)); }   // an older Mac runtime, which only answers no
+        });
     }
 
     boolean landscape() {
@@ -2895,6 +2913,7 @@ public class PlayerActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (pcFull) pcFullScreen(false);   // full screen is the player's: the window comes back with it gone
         try { unregisterReceiver(pipToggle); } catch (IllegalArgumentException ignored) { }
         if (current == this) current = null;
         scrobble("stop");

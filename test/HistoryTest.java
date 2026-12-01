@@ -25,6 +25,10 @@ public class HistoryTest {
         check("number from the address", History.episodeNumber("https://anime.example/watch/anime-1535-episode-3", ""), 3);
         check("number from the title", History.episodeNumber("https://x.com/watch/abc", "Death Note Episode 7"), 7);
         check("no number", History.episodeNumber("https://x.com/movie", "A Movie"), 0);
+        // "S1:E2" in a page title is the episode, not part of the name (each episode used to get its own Continue watching card)
+        check("S1:E2 left out of the name", History.titleOf("Game of Thrones S1:E2", "Cinejoy"), "Game of Thrones");
+        check("S1:E2 read", History.episode("https://x.com/w", "Game of Thrones S1:E2"), "S1 E2");
+        check("S01E05 still read", History.episode("https://x.com/w", "Show S01E05"), "S1 E5");
         // Watch on a series: where it was left, the next episode after a finished one, else nothing (the caller starts the first)
         java.util.List<int[]> eps = new java.util.ArrayList<>();
         for (int sn = 1; sn <= 2; sn++) for (int n = 1; n <= 3; n++) eps.add(new int[]{sn, n});

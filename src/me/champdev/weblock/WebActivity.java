@@ -111,11 +111,14 @@ public class WebActivity extends Activity {
         + "const og=m('og:image')||m('twitter:image');if(og&&/tmdb/.test(og)&&!/tmdb/.test(img))img=og;"
         + "return JSON.stringify({title:document.title||m('og:title'),image:img||og})})()";
 
+    // A picture quality ("1080p Full HD", "4K", "Auto"), never an audio language
+    static final java.util.regex.Pattern NOT_AUDIO = java.util.regex.Pattern.compile("(?i)^(auto|\\d{3,4}p?|[248]k|[fuq]?hd|sd|hq|cam)\\b");
+
     WebView web;
     ProgressBar progress;
     TextView status;
     String site, siteUrl;
-    volatile String lastClicked, lastPoster;
+    volatile String lastClicked, lastPoster, pagePoster;
     volatile long lastPosterAt;
     volatile long lastClickedAt;
     ValueCallback<Uri[]> fileCb;
@@ -165,7 +168,7 @@ public class WebActivity extends Activity {
             String name = getIntent().getStringExtra("name"), poster = getIntent().getStringExtra("poster");
             if (!History.isTmdb(image) && name != null && poster != null && poster.startsWith("http")
                 && History.same(History.titleOf(o.optString("title"), site)).equals(History.same(name))) image = poster;
-            if (!getIntent().getBooleanExtra("live", false)) History.record(site, siteUrl, web.getUrl(), o.optString("title"), image);
+            pagePoster = image;   // for Continue watching, which the player fills once it plays (a page alone, or an error page, is not watching)
         } catch (Exception ignored) { }
     });
 
@@ -492,6 +495,7 @@ public class WebActivity extends Activity {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
                 if (!r.isForMainFrame() || String.valueOf(e.getDescription()).contains("ERR_ABORTED")) return;
                 pageError = true;   // the error page that follows is "finished" too: it is not the page to press play on
+                App.checkConnection();   // the internet itself may be out: then a toast says so
                 if (opening != null && opening.getVisibility() == View.VISIBLE) fail(sorry());
             }
 
@@ -607,7 +611,7 @@ public class WebActivity extends Activity {
         Intent in = getIntent();
         startActivityForResult(PlayerActivity.open(this, h.url, h.dash, hd, sniffer.subtitles(), String.valueOf(web.getTitle())).putExtra("subLabels", new org.json.JSONObject(sniffer.subLabels).toString())
             .putExtra("pageTitle", String.valueOf(web.getTitle())).putExtra("pageUrl", String.valueOf(web.getUrl())).putExtra("site", site)
-            .putExtra("siteUrl", siteUrl).putExtra("image", lastPoster).putExtra("live", in.getBooleanExtra("live", false))
+            .putExtra("siteUrl", siteUrl).putExtra("image", pagePoster == null || pagePoster.isEmpty() ? lastPoster : pagePoster).putExtra("live", in.getBooleanExtra("live", false))
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
             .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)), REQ_PLAY);
     }
@@ -854,6 +858,7 @@ public class WebActivity extends Activity {
                         for (int i = 0; i < a.length(); i++) {
                             JSONObject o = a.getJSONObject(i);
                             String kind = o.optString("kind");
+                            if ("a".equals(kind) && NOT_AUDIO.matcher(o.getString("label")).find()) continue;   // a quality menu read as languages: no Sub / Dub on a movie
                             ("q".equals(kind) ? qualities : "a".equals(kind) ? audios : servers).put(o.getString("k"), new String[]{o.getString("label"), o.optBoolean("on") ? "1" : ""});
                         }
                     } catch (Exception ignored) { }

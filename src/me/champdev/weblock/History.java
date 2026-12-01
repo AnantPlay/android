@@ -16,7 +16,7 @@ final class History {
     static final int MAX = 60;
     static final Pattern CONTENT = Pattern.compile("(?i)/(movies?|tv|series|shows?|watch|episodes?|anime|films?|drama|title|play|stream|live|match|event|channel)([/-]|$)");
     static final Pattern NOT_CONTENT = Pattern.compile("(?i)/(search|genres?|category|categories|browse|filter|trending|popular|top|list|login|account)([/-]|$)");
-    static final Pattern EP_TEXT = Pattern.compile("(?i)\\b(?:S(\\d{1,2})\\s*E(\\d{1,4})|Season\\s*(\\d{1,3})\\W*Episode\\s*(\\d{1,5})|(?:Episode|Ep\\.?)\\s*(\\d{1,5}))\\b");
+    static final Pattern EP_TEXT = Pattern.compile("(?i)\\b(?:S(\\d{1,2})\\s*[:.x-]?\\s*E(\\d{1,4})|Season\\s*(\\d{1,3})\\W*Episode\\s*(\\d{1,5})|(?:Episode|Ep\\.?)\\s*(\\d{1,5}))\\b");
     static final Pattern[] EP_URL = {
         Pattern.compile("(?i)/(?:tv|series|show)/[^/?#]+/(\\d{1,2})/(\\d{1,4})(?:[/?#]|$)"),
         Pattern.compile("(?i)season[-/=](\\d{1,3})(?!\\d).*?episode[-/=](\\d{1,5})(?!\\d)"),
@@ -43,14 +43,19 @@ final class History {
 
     static List<Entry> list() {
         List<Entry> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
         try {
             JSONArray a = new JSONArray(App.prefs.getString("history", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
+                if (o.getString("title").equals("Webpage not available")) continue;   // older versions saved the WebView's error page
                 Entry e = new Entry();
                 e.site = o.getString("site");
                 e.siteUrl = o.getString("siteUrl");
-                e.title = o.getString("title").replaceAll("\\s*[(\\[]\\d{4}[)\\]]$", "");   // older versions kept "Verity (2026)"
+                String title = o.getString("title").replaceAll("\\s*[(\\[]\\d{4}[)\\]]$", "");   // older versions kept "Verity (2026)"
+                String bare = EP_TEXT.matcher(title).replaceAll("").replaceAll("[\\s:,|–-]+$", "").trim();   // and "Show S1:E2", one per episode
+                e.title = bare.isEmpty() ? title : bare;
+                if (!seen.add(same(e.title))) continue;   // and one per site: the newest copy is the one kept
                 e.url = o.getString("url");
                 e.image = o.optString("image");
                 e.episode = o.optString("episode");
@@ -91,14 +96,17 @@ final class History {
         return t.replaceAll("[(\\[]\\d{4}[)\\]]", " ").replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
     }
 
-    /** The entry for a page title on a site, null if there is none. */
+    /** The entry for a page title on a site (any site when null), null if there is none. */
     static Entry find(List<Entry> list, String site, String title) {
         String key = same(title);
-        for (Entry x : list) if (x.site.equals(site) && same(x.title).equals(key)) return x;
+        for (Entry x : list) if ((site == null || x.site.equals(site)) && same(x.title).equals(key)) return x;
         return null;
     }
 
-    /** Records a page if it looks like a movie/episode/stream page; the same title on the same site (another server, a year added) updates in place. */
+    /**
+     * Records a page the player is playing; one entry per title: the same title on any site (another server, another site, a year
+     * added) moves that entry here.
+     */
     static void record(String site, String siteUrl, String url, String rawTitle, String image) {
         if (!isContent(url) || rawTitle == null || Sites.live(siteUrl)) return;   // a match or a channel is live: nothing to continue
         String title = titleOf(rawTitle, site);
@@ -106,17 +114,16 @@ final class History {
         if (title.isEmpty()) return;
 
         List<Entry> list = list();
-        Entry e = find(list, site, title);
+        Entry e = find(list, null, title);
         if (e == null) {
             e = new Entry();
-            e.site = site;
-            e.title = title;
             e.image = "";
         } else {
-            // Older versions kept "Verity" and "Verity (2026)" apart: fold every copy into this one
+            // Fold every copy into this one: other sites, and "Verity" next to "Verity (2026)" from older versions
             String key = same(title);
-            list.removeIf(x -> x.site.equals(site) && same(x.title).equals(key));
+            list.removeIf(x -> same(x.title).equals(key));
         }
+        e.site = site;
         e.title = title;   // the clean name, also for an entry an older version saved as "Verity (2026)"
         e.siteUrl = siteUrl;
         e.url = url;

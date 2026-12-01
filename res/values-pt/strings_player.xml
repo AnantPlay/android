@@ -30,6 +30,8 @@
     <string name="player_restart">Assistir do início</string>
     <string name="player_portrait">Retrato</string>
     <string name="player_full_screen">Tela cheia</string>
+    <string name="player_exit_full_screen">Sair da tela cheia</string>
+    <string name="player_full_screen_failed">A tela cheia precisa do instalador mais recente do AnantPlay</string>
     <string name="player_subs_file">Legendas %1$d (%2$s)</string>
     <string name="player_channel_offline">O canal está fora do ar (%1$s)</string>
     <string name="player_cant_play">O AnantPlayer não conseguiu reproduzir isto (%1$s), voltando para a página</string>

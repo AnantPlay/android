@@ -30,6 +30,8 @@
     <string name="player_restart">Mulai dari awal</string>
     <string name="player_portrait">Potret</string>
     <string name="player_full_screen">Layar penuh</string>
+    <string name="player_exit_full_screen">Keluar dari layar penuh</string>
+    <string name="player_full_screen_failed">Layar penuh butuh penginstal AnantPlay terbaru</string>
     <string name="player_subs_file">Subtitle %1$d (%2$s)</string>
     <string name="player_channel_offline">Saluran sedang offline (%1$s)</string>
     <string name="player_cant_play">AnantPlayer tidak bisa memutar ini (%1$s), kembali ke halaman</string>

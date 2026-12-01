@@ -1125,7 +1125,7 @@ public class Home extends Activity {
                     col.removeView(h);
                     col.removeView((View) row.getParent());
                 }
-                else row.addView(note(App.t(R.string.home_catalog_offline)));
+                else { row.addView(note(App.t(R.string.home_catalog_offline))); App.checkConnection(); }
             });
         });
     }

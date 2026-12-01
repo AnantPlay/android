@@ -30,6 +30,8 @@
     <string name="player_restart">Reproducir desde el inicio</string>
     <string name="player_portrait">Vertical</string>
     <string name="player_full_screen">Pantalla completa</string>
+    <string name="player_exit_full_screen">Salir de pantalla completa</string>
+    <string name="player_full_screen_failed">La pantalla completa necesita el instalador más reciente de AnantPlay</string>
     <string name="player_subs_file">Subtítulos %1$d (%2$s)</string>
     <string name="player_channel_offline">El canal está fuera de línea (%1$s)</string>
     <string name="player_cant_play">AnantPlayer no pudo reproducir esto (%1$s), volviendo a la página</string>

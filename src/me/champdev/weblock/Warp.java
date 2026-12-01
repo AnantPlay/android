@@ -187,6 +187,7 @@ final class Warp {
 
     static void set(State s, String d) {
         log("state " + s + (d.isEmpty() ? "" : ": " + d));
+        if (s == State.FAILED && state != State.FAILED) App.connectionLost(R.string.warp_failed_restart);
         state = s;
         detail = d;
         App.main.post(() -> { for (Runnable r : new ArrayList<>(listeners)) r.run(); });
