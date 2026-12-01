@@ -1559,32 +1559,51 @@ public class Home extends Activity {
         r.addView(more);
     }
 
-    /** The viewer's country by category (under its channel row), then every country, then every category, as slim cards: icon, name, how many. */
+    /**
+     * The viewer's country by category (under its channel row), then every country, then every category, as slim cards: icon, name, how
+     * many. A few hundred cards: added a batch at a time as the end of the page comes near, not all on every redraw.
+     */
     void iptvGroups(String own) {
         int cols = across(5, 2, 230);
         Map<String, List<Iptv.Channel>> byCat = Iptv.groups("cat"), by = Iptv.groups("country");
         List<Iptv.Channel> mine = by.get(own);
+        List<Runnable> adds = new ArrayList<>();
         if (mine != null) {
             Grid local = new Grid(col, cols);
             for (String cat : byCat.keySet()) {   // the categories' own order
                 int n = 0;
                 for (Iptv.Channel c : mine) if (java.util.Arrays.asList(c.cats).contains(cat)) n++;
                 if (n == 0) continue;
-                View card = groupCard(local.cell, Iptv.emoji(cat), groupName(cat), n, "country", own);
-                card.setOnClickListener(v -> startActivity(new Intent(this, IptvActivity.class).putExtra("type", "country").putExtra("key", own)
-                    .putExtra("title", own).putExtra("cat", cat)));
-                local.add(card);
+                int count = n;
+                adds.add(() -> {
+                    View card = groupCard(local.cell, Iptv.emoji(cat), groupName(cat), count, "country", own);
+                    card.setOnClickListener(v -> startActivity(new Intent(this, IptvActivity.class).putExtra("type", "country").putExtra("key", own)
+                        .putExtra("title", own).putExtra("cat", cat)));
+                    local.add(card);
+                });
             }
         }
-        col.addView(heading(App.t(R.string.home_countries)));
         Grid countries = new Grid(col, cols);
-        if (mine != null) countries.add(groupCard(countries.cell, Iptv.flag(own), own, mine.size(), "country", own));
-        for (Map.Entry<String, List<Iptv.Channel>> e : by.entrySet()) if (!e.getKey().equals(own)) countries.add(groupCard(countries.cell, Iptv.flag(e.getKey()), e.getKey(), e.getValue().size(), "country", e.getKey()));
-        col.addView(heading(App.t(R.string.home_categories)));
+        adds.add(() -> col.addView(heading(App.t(R.string.home_countries))));
+        if (mine != null) adds.add(() -> countries.add(groupCard(countries.cell, Iptv.flag(own), own, mine.size(), "country", own)));
+        for (Map.Entry<String, List<Iptv.Channel>> e : by.entrySet())
+            if (!e.getKey().equals(own)) adds.add(() -> countries.add(groupCard(countries.cell, Iptv.flag(e.getKey()), e.getKey(), e.getValue().size(), "country", e.getKey())));
         Grid cats = new Grid(col, cols);
+        adds.add(() -> col.addView(heading(App.t(R.string.home_categories))));
         int working = Iptv.working().size();
-        if (working > 0) cats.add(groupCard(cats.cell, "\u2705", App.t(R.string.home_working_channels), working, "working", ""));
-        for (Map.Entry<String, List<Iptv.Channel>> e : byCat.entrySet()) cats.add(groupCard(cats.cell, Iptv.emoji(e.getKey()), groupName(e.getKey()), e.getValue().size(), "cat", e.getKey()));
+        if (working > 0) adds.add(() -> cats.add(groupCard(cats.cell, "\u2705", App.t(R.string.home_working_channels), working, "working", "")));
+        for (Map.Entry<String, List<Iptv.Channel>> e : byCat.entrySet())
+            adds.add(() -> cats.add(groupCard(cats.cell, Iptv.emoji(e.getKey()), groupName(e.getKey()), e.getValue().size(), "cat", e.getKey())));
+        inBatches(adds, 30, built);
+    }
+
+    /** Runs `adds` (each puts views at the end of the page) 30 at a time: the next batch once the end of the page comes near. */
+    void inBatches(List<Runnable> adds, int batch, int id) {
+        for (Runnable r : adds.subList(0, Math.min(batch, adds.size()))) r.run();
+        if (adds.size() <= batch) return;
+        View end = new View(this);
+        col.addView(end, new LinearLayout.LayoutParams(-1, 1));
+        whenNear(end, () -> { col.removeView(end); if (id == built) inBatches(adds.subList(batch, adds.size()), batch, id); });
     }
 
     View groupCard(int w, String icon, String label, int n, String type, String key) {
@@ -3130,6 +3149,7 @@ public class Home extends Activity {
         if (lazy.isEmpty()) return;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int[] at = new int[2];
+        List<Runnable> ready = new ArrayList<>();   // run after the walk: one may add a new check (the next batch of cards)
         for (java.util.Iterator<Object[]> it = lazy.iterator(); it.hasNext(); ) {
             Object[] o = it.next();
             View v = (View) o[0];
@@ -3139,8 +3159,9 @@ public class Home extends Activity {
             if (at[0] > dm.widthPixels * 3 / 2 || at[0] + v.getWidth() < -dm.widthPixels / 2
                 || at[1] > dm.heightPixels * 3 / 2 || at[1] + v.getHeight() < -dm.heightPixels / 2) continue;
             it.remove();
-            ((Runnable) o[1]).run();
+            ready.add((Runnable) o[1]);
         }
+        for (Runnable r : ready) r.run();
     }
 
     void startLoad(ImageView into, String url, View placeholder, int min, String key) {
