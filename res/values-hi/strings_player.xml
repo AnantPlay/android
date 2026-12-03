@@ -113,6 +113,7 @@
     <string name="player_no_subs_lang">इसके लिए %1$s सबटाइटल नहीं मिले</string>
     <string name="player_subs_failed">सबटाइटल फ़ाइल लोड नहीं हो सकी</string>
     <string name="player_subs_synced">सबटाइटल सिंक हो गए (%1$s)</string>
+    <string name="player_subs_syncing">सबटाइटल सिंक हो रहे हैं…</string>
     <string name="player_skipped_intro">इंट्रो छोड़ा गया</string>
     <string name="player_skipped_recap">रीकैप छोड़ा गया</string>
     <string name="player_play">चलाएँ</string>

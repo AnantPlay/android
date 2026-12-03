@@ -212,6 +212,26 @@ final class SubFetch {
         return null;
     }
 
+    private static java.util.Set<String> audioWords;
+
+    /**
+     * Whether an entry of a page's Sub / Dub or language list is one: a sub / dub word or a language's name in it ("Dub", "Hindi BigBang",
+     * "English, Japanese, French", "Latin American Spanish"). A server ("Tsuki"), a button ("Check more") or a quality ("1080p", "Auto") is not.
+     */
+    static boolean audioLabel(String label) {
+        if (audioWords == null) {
+            java.util.Set<String> w = new java.util.HashSet<>(java.util.Arrays.asList("sub", "subs", "subbed", "dub", "dubs", "dubbed", "raw",
+                "original", "multi", "dual", "softsub", "hardsub"));
+            for (String two : Locale.getISOLanguages()) {
+                Locale l = new Locale(two);
+                for (String n : new String[]{l.getDisplayLanguage(Locale.ENGLISH), l.getDisplayLanguage(l)}) if (n.length() > 3) w.add(n.toLowerCase(Locale.ROOT));
+            }
+            audioWords = w;
+        }
+        for (String word : label.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{M}]+")) if (audioWords.contains(word)) return true;
+        return false;
+    }
+
     /** The body of a GET; HTTP 202 (an addon still working on the file) is a RetryLaterException, any other failure an IOException. */
     static InputStream openDownload(java.net.HttpURLConnection connection) throws IOException {
         try {

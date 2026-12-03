@@ -117,6 +117,7 @@
     <string name="player_subs_failed">Could not load the subtitle file</string>
     <string name="player_subs_translating">The subtitle is not ready yet, trying again shortly</string>
     <string name="player_subs_synced">Subtitles synced (%1$s)</string>
+    <string name="player_subs_syncing">Syncing subtitles…</string>
     <string name="player_skipped_intro">Intro skipped</string>
     <string name="player_skipped_recap">Recap skipped</string>
     <string name="player_play">Play</string>

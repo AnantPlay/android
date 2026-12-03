@@ -113,6 +113,7 @@
     <string name="player_no_subs_lang">Keine Untertitel auf %1$s dafür</string>
     <string name="player_subs_failed">Untertiteldatei konnte nicht geladen werden</string>
     <string name="player_subs_synced">Untertitel angepasst (%1$s)</string>
+    <string name="player_subs_syncing">Untertitel werden synchronisiert…</string>
     <string name="player_skipped_intro">Intro übersprungen</string>
     <string name="player_skipped_recap">Rückblick übersprungen</string>
     <string name="player_play">Abspielen</string>

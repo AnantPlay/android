@@ -113,6 +113,7 @@
     <string name="player_no_subs_lang">Tidak ada subtitle %1$s untuk ini</string>
     <string name="player_subs_failed">File subtitle tidak bisa dimuat</string>
     <string name="player_subs_synced">Subtitle disinkronkan (%1$s)</string>
+    <string name="player_subs_syncing">Menyinkronkan subtitel…</string>
     <string name="player_skipped_intro">Intro dilewati</string>
     <string name="player_skipped_recap">Rekap dilewati</string>
     <string name="player_play">Putar</string>

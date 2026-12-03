@@ -52,7 +52,9 @@
   const junk = /reorder|drag|close|cancel|dismiss|^back\b|search all|again|favou?rite|change (server|source)|^up to \d|^[x×✕]$/i;
   const onTok = /^(is[-_])?(active|selected|current|checked|playing|sel)$|[-_](active|selected|current)$/i;
   const optSel = 'button,[role=option],[role=menuitem],[role=radio],li,a';
-  const leaf = e => !e.querySelector(optSel);
+  // an entry has no entries inside it, and is never the app's own AnantPlayer button: every list scan goes through here
+  // (#fp-native only: a site's own player may use fp- ids too)
+  const leaf = e => !e.querySelector(optSel) && !e.closest('#fp-native');
 
   const isOn = e => {
     if ([...e.querySelectorAll('*')].some(c => !c.children.length && /^(playing|now playing|current|active|selected)$/i.test((c.textContent || '').trim()))) return true;

@@ -27,7 +27,7 @@
 
 ## What it does
 
-- Plays the stream a site starts in a hardware-accelerated player, with the site's servers, qualities, episodes and Sub / Dub as player buttons
+- Plays the stream a site starts in a hardware-accelerated player, with the site's servers, qualities, episodes and languages (Sub / Dub on anime) as player buttons
 - Works with a TV remote and with touch; blocks ads and pop-ups
 - Resumes where you stopped on any site, skips intros, finds subtitles in any language
 - Downloads movies and episodes (HLS and DASH) as seekable MP4 files

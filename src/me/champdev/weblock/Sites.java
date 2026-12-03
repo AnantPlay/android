@@ -25,6 +25,13 @@ final class Sites {
         List<String> tagList = new ArrayList<>();
         final List<String> mirrors = new ArrayList<>();
         boolean pick, index;
+        private String key;
+
+        /** Its host without the ending ("7movies" of 7movies.ws), read off the address once: Home asks for every site per card. */
+        String key() {
+            if (key == null) key = url == null ? "" : name(hostOf(url));
+            return key;
+        }
     }
 
     private static org.json.JSONObject deeplinks;
@@ -57,6 +64,8 @@ final class Sites {
     /** Re-read the table after a refresh brought a new one. */
     static synchronized void reloadDeeplinks() {
         deeplinks = null;
+        ruleCache.clear();
+        checkedAt = 0;   // the sources changed: the next look at the site lists goes to the files
     }
 
     /** The title's own page on a site we know the address pattern of (by TMDB or IMDb id); null means search for the name instead. */
@@ -79,7 +88,9 @@ final class Sites {
      */
     static boolean cloudflare(String siteUrl) {
         org.json.JSONObject site = rules(siteUrl);
-        return site != null && site.optBoolean("cloudflare") || App.prefs.getString("cfSites", "|").contains("|" + name(hostOf(siteUrl)) + "|");
+        if (site != null && site.optBoolean("cloudflare")) return true;
+        String seen = App.prefs.getString("cfSites", "|");
+        return !seen.equals("|") && seen.contains("|" + name(hostOf(siteUrl)) + "|");   // none seen yet (the usual case): no address to read
     }
 
     static void markCloudflare(String siteUrl) {
@@ -109,7 +120,7 @@ final class Sites {
         boolean live = false;
         for (Map.Entry<String, List<Site>> c : load().entrySet())
             for (Site s : c.getValue())
-                if (s.url != null && name(hostOf(s.url)).equals(key)) {
+                if (s.url != null && s.key().equals(key)) {
                     if (!c.getKey().equals(Cats.SPORTS) && !c.getKey().equals(Cats.LIVE)) return false;
                     live = true;
                 }
@@ -122,8 +133,58 @@ final class Sites {
         String key = name(hostOf(siteUrl));
         for (Map.Entry<String, List<Site>> c : load().entrySet())
             if (!c.getKey().equals(Cats.SPORTS) && !c.getKey().equals(Cats.LIVE))
-                for (Site s : c.getValue()) if (s.url != null && name(hostOf(s.url)).equals(key)) return true;
+                for (Site s : c.getValue()) if (s.url != null && s.key().equals(key)) return true;
         return false;
+    }
+
+    // ---- the sites you use: how many different titles you played on each (by name: a move to a new ending keeps them) ----
+
+    private static Map<String, Integer> plays;   // site name -> titles played, read once
+
+    /** A title played on a site (once per title). Main thread. */
+    static synchronized void played(String siteUrl, String title) {
+        if (siteUrl == null || title == null || title.isEmpty()) return;
+        try {
+            JSONObject all = playsJson(), site = all.optJSONObject(name(hostOf(siteUrl)));
+            if (site == null) all.put(name(hostOf(siteUrl)), site = new JSONObject());
+            if (site.has(title)) return;
+            site.put(title, 1);
+            App.prefs.edit().putString("sitePlays", all.toString()).apply();
+            plays = null;
+        } catch (JSONException ignored) { }
+    }
+
+    /** How many different titles you played on the site. */
+    static synchronized int plays(Site s) {
+        if (plays == null) {
+            plays = new java.util.HashMap<>();
+            JSONObject all = playsJson();
+            for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) {
+                String k = it.next();
+                JSONObject titles = all.optJSONObject(k);
+                if (titles != null) plays.put(k, titles.length());
+            }
+        }
+        Integer n = plays.get(s.key());
+        return n == null ? 0 : n;
+    }
+
+    /** {site name: {title: 1}}; the first time, made from Continue watching (what you played before this was counted). */
+    private static JSONObject playsJson() {
+        try {
+            if (App.prefs.contains("sitePlays")) return new JSONObject(App.prefs.getString("sitePlays", "{}"));
+            JSONObject all = new JSONObject();
+            for (History.Entry e : History.list()) {
+                if (e.siteUrl == null || e.title == null || e.title.isEmpty()) continue;
+                String k = name(hostOf(e.siteUrl));
+                if (!all.has(k)) all.put(k, new JSONObject());
+                all.getJSONObject(k).put(History.same(e.title), 1);
+            }
+            App.prefs.edit().putString("sitePlays", all.toString()).apply();
+            return all;
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
     }
 
     static String hostOf(String url) {
@@ -138,9 +199,17 @@ final class Sites {
 
     /** A site's link rules: by its host, else by the same name under another ending (the list moved it, the table still has the old one). */
     private static org.json.JSONObject rules(String siteUrl) {
-        org.json.JSONObject all = deeplinks(), hit = all.optJSONObject(hostOf(siteUrl));
-        return hit != null ? hit : all.optJSONObject("~" + name(hostOf(siteUrl)));
+        org.json.JSONObject got = ruleCache.get(siteUrl);   // the host is read off the address once per site: ranking a title's sites asks hundreds of times
+        if (got == null) {
+            org.json.JSONObject all = deeplinks(), hit = all.optJSONObject(hostOf(siteUrl));
+            got = hit != null ? hit : all.optJSONObject("~" + name(hostOf(siteUrl)));
+            ruleCache.put(siteUrl, got == null ? NO_RULES : got);
+        }
+        return got == NO_RULES ? null : got;
     }
+
+    private static final java.util.Map<String, org.json.JSONObject> ruleCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final org.json.JSONObject NO_RULES = new org.json.JSONObject();
 
     /** Whether two addresses are the same site, also after it moved to a new ending (a pick saved before the move still counts). */
     static boolean same(String a, String b) {
@@ -189,7 +258,14 @@ final class Sites {
         return n;
     }
 
+    private static long checkedAt;
+
     static synchronized void ensure() {
+        // the files are looked at once in 2 s at most: a Home build asks for the lists twice per Continue watching card, and
+        // each look read the sources list and the files' dates (ponytail: a refresh shows up to 2 s late)
+        long t = android.os.SystemClock.uptimeMillis();
+        if (loaded != null && t - checkedAt < 2000) return;
+        checkedAt = t;
         long now = stamp();
         if (loaded != null && now == loadedAt) return;
         loaded = new LinkedHashMap<>();

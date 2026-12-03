@@ -112,7 +112,6 @@ public class WebActivity extends Activity {
         + "return JSON.stringify({title:document.title||m('og:title'),image:img||og})})()";
 
     // A picture quality ("1080p Full HD", "4K", "Auto"), never an audio language
-    static final java.util.regex.Pattern NOT_AUDIO = java.util.regex.Pattern.compile("(?i)^(auto|\\d{3,4}p?|[248]k|[fuq]?hd|sd|hq|cam)\\b");
 
     WebView web;
     ProgressBar progress;
@@ -563,7 +562,7 @@ public class WebActivity extends Activity {
     void onStream() {
         if (!resumed || isFinishing()) return;
         Sniffer.Hit hit = sniffer.best();
-        if (!App.prefs.getBoolean("native", true) || hit != null && pageOnly(hit.url)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
+        if (!App.prefs.getBoolean("native", true) || hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
         if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
@@ -571,6 +570,7 @@ public class WebActivity extends Activity {
 
     // (not Handler.hasCallbacks: it needs Android 10 and the app runs on 8 and 9)
     volatile boolean handoffWaiting;
+    String backAt;   // the page Back from the player came to: a stream it starts after that waits for the AnantPlayer button
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
     final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); };
 
@@ -613,7 +613,9 @@ public class WebActivity extends Activity {
             .putExtra("pageTitle", String.valueOf(web.getTitle())).putExtra("pageUrl", String.valueOf(web.getUrl())).putExtra("site", site)
             .putExtra("siteUrl", siteUrl).putExtra("image", pagePoster == null || pagePoster.isEmpty() ? lastPoster : pagePoster).putExtra("live", in.getBooleanExtra("live", false))
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
+            .putExtra("tmdb", in.getStringExtra("tmdb")).putExtra("anime", in.getBooleanExtra("anime", false)).putExtra("fromStart", in.getBooleanExtra("fromStart", false))
             .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)), REQ_PLAY);
+        in.removeExtra("fromStart");   // Restart was for the first play: a server or quality switch carries on from where it is
     }
 
     /** The Sub / Dub (or language) picked in the player's Servers list is remembered per site and used on the next pages. */
@@ -858,7 +860,7 @@ public class WebActivity extends Activity {
                         for (int i = 0; i < a.length(); i++) {
                             JSONObject o = a.getJSONObject(i);
                             String kind = o.optString("kind");
-                            if ("a".equals(kind) && NOT_AUDIO.matcher(o.getString("label")).find()) continue;   // a quality menu read as languages: no Sub / Dub on a movie
+                            if ("a".equals(kind) && !SubFetch.audioLabel(o.getString("label"))) continue;   // a server, button or quality read as a language
                             ("q".equals(kind) ? qualities : "a".equals(kind) ? audios : servers).put(o.getString("k"), new String[]{o.getString("label"), o.optBoolean("on") ? "1" : ""});
                         }
                     } catch (Exception ignored) { }
@@ -983,6 +985,9 @@ public class WebActivity extends Activity {
         if (req == REQ_PLAY) {
             // Back from the player: offer the way back (a server switch keeps the page going, it is about to load the new stream)
             // The episode the catalog opened may not be the one picked on the site from here on
+            // Back, not a server or episode asked for: the page's player wakes and often loads another stream (its fallback), which
+            // must not open the player again. The next page, or the AnantPlayer button, hands over as before
+            backAt = res != PlayerActivity.RESULT_FAILED && pendingServer == null && pendingEpisode == null ? String.valueOf(web.getUrl()) : null;
             if (pendingEpisode == null) {
                 getIntent().removeExtra("season");
                 getIntent().removeExtra("episode");

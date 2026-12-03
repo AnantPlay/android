@@ -34,6 +34,8 @@ final class History {
         long posAt;             // when pos was saved: the newest one wins across sites
         String posEpisode = ""; // the episode `pos` belongs to: a new episode starts from the beginning
         boolean done;           // that episode was watched to the credits (pos is 0 then, as it is for one just started)
+        String id = "", type = "", tmdb = "";   // the catalog's title, when it was played from there: the card opens its title page
+        boolean anime;
     }
 
     static boolean isContent(String url) {
@@ -65,6 +67,10 @@ final class History {
                 e.posEpisode = o.optString("posEp");
                 e.done = o.optBoolean("done");
                 e.posAt = o.optLong("posAt");
+                e.id = o.optString("id");
+                e.type = o.optString("type");
+                e.tmdb = o.optString("tmdb");
+                e.anime = o.optBoolean("anime");
                 out.add(e);
             }
         } catch (JSONException ignored) { }
@@ -77,7 +83,8 @@ final class History {
             for (Entry e : list.subList(0, Math.min(MAX, list.size())))
                 a.put(new JSONObject().put("site", e.site).put("siteUrl", e.siteUrl).put("title", e.title).put("url", e.url)
                     .put("image", e.image).put("episode", e.episode).put("time", e.time)
-                    .put("pos", e.pos).put("dur", e.dur).put("posEp", e.posEpisode).put("posAt", e.posAt).put("done", e.done));
+                    .put("pos", e.pos).put("dur", e.dur).put("posEp", e.posEpisode).put("posAt", e.posAt).put("done", e.done)
+                    .put("id", e.id).put("type", e.type).put("tmdb", e.tmdb).put("anime", e.anime));
         } catch (JSONException ignored) { }
         App.prefs.edit().putString("history", a.toString()).apply();
     }
@@ -108,6 +115,11 @@ final class History {
      * added) moves that entry here.
      */
     static void record(String site, String siteUrl, String url, String rawTitle, String image) {
+        record(site, siteUrl, url, rawTitle, image, null, null, null, false);
+    }
+
+    /** `id`, `type`, `tmdb`, `anime`: the catalog's title it was played from (null when not), kept so the card opens that title's page. */
+    static void record(String site, String siteUrl, String url, String rawTitle, String image, String id, String type, String tmdb, boolean anime) {
         if (!isContent(url) || rawTitle == null || Sites.live(siteUrl)) return;   // a match or a channel is live: nothing to continue
         String title = titleOf(rawTitle, site);
         String episode = episode(url, rawTitle);
@@ -132,9 +144,32 @@ final class History {
         // First good poster sticks; a TMDB poster may replace a non-TMDB one, never the other way round
         if (image != null && !image.isEmpty() && (e.image.isEmpty() || (isTmdb(image) && !isTmdb(e.image)))) e.image = image;
         if (!episode.isEmpty() || e.episode == null) e.episode = episode;
+        if (id != null && !id.isEmpty() && !id.equals("null")) {
+            e.id = id;
+            e.type = type == null ? "" : type;
+            e.tmdb = tmdb == null || tmdb.equals("null") ? "" : tmdb;
+            e.anime = anime;
+        }
         e.time = System.currentTimeMillis();
         list.add(0, e);
         save(list);
+    }
+
+    /** The catalog's title found for a card that had none (looked up by its name): kept, so it is looked up once. */
+    static void link(Entry card, String id, String type, String tmdb, boolean anime) {
+        List<Entry> list = list();
+        for (Entry e : list) if (same(e.title).equals(same(card.title))) { e.id = id; e.type = type; e.tmdb = tmdb == null ? "" : tmdb; e.anime = anime; }
+        save(list);
+    }
+
+    /** The Continue watching card of a catalog title: by its id, else by its name; null when there is none. */
+    static Entry of(String id, String name) {
+        Entry byName = null;
+        for (Entry e : list()) {
+            if (id != null && !id.isEmpty() && id.equals(e.id)) return e;
+            if (byName == null && e.id.isEmpty() && name != null && !name.isEmpty() && same(e.title).equals(same(name))) byName = e;   // never another title's card of the same name
+        }
+        return byName;
     }
 
     /** Remembers where the player is in this page's title, so another stream of it (a new server, tomorrow) carries on there. */

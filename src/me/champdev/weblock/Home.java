@@ -138,7 +138,8 @@ public class Home extends Activity {
         // Once per install: an update from a version with built-in sources gets them added (Sources.migrate), then a notice
         if (!App.prefs.contains("sourcesVersion")) Warp.whenSettled(() -> App.io.execute(() -> { if (Sources.migrate()) runOnUiThread(this::build); }));
         // The sources (sites, channels, title links) refresh whenever the app starts and they are older than 12 hours
-        if (Sources.stale() || Iptv.stale()) Warp.whenSettled(() -> App.io.execute(() -> {
+        // (at most once an hour: a list that cannot be fetched stays old, and every screen built on this one would fetch them all again)
+        if ((Sources.stale() || Iptv.stale()) && sourcesDue()) Warp.whenSettled(() -> App.io.execute(() -> {
             boolean sources = Sources.stale() && Sources.refresh(null);
             boolean iptv = Iptv.stale() && Iptv.refresh();
             if (sources || iptv) runOnUiThread(this::build);
@@ -148,6 +149,15 @@ public class Home extends Activity {
         Warp.whenSettled(() -> App.io.execute(Iptv::sweep));
         // A newer release on GitHub shows as a line on Home
         if (Update.due()) App.io.execute(() -> { if (Update.check()) runOnUiThread(this::build); });   // GitHub's API is open: no waiting for WARP
+    }
+
+    static long sourcesTried = -3_600_000L;   // when the stale lists were last fetched (uptime), so the next screen does not fetch them again
+
+    static boolean sourcesDue() {
+        long t = android.os.SystemClock.uptimeMillis();
+        if (t - sourcesTried < 3_600_000L) return false;
+        sourcesTried = t;
+        return true;
     }
 
     @Override protected void onResume() {
@@ -488,6 +498,8 @@ public class Home extends Activity {
             col.addView(heading(App.t(R.string.home_continue_watching)));
             LinearLayout row = row();
             for (History.Entry e : history) row.addView(historyCard(e));
+            // older cards (no catalog title kept): looked up quietly, a few a run, so a press opens their page at once
+            for (History.Entry e : history) if (e.id.isEmpty() && looked.size() < 4 && looked.add(e.title)) catalogTitle(e, false);
         }
 
         List<Sites.Site> favs = Sites.favorites();
@@ -1387,13 +1399,15 @@ public class Home extends Activity {
         java.util.function.ToIntFunction<Iptv.Channel> rank = c -> (played.contains(c.url) ? 0 : 2) + (c.country.equals(home) ? 0 : 1);
         sports.sort(java.util.Comparator.comparingInt(rank));
         channelRow(channels, sports, across(6, 3, 150), "cat", 14, v -> openIptv("cat", "Sports", channels, false));
+        List<Runnable> adds = new ArrayList<>();   // the site cards 30 at a time as the end of the page comes near (all at once stalled the tab)
         for (String cat : new String[]{Cats.SPORTS, Cats.LIVE}) {
             List<Sites.Site> sites = Sites.load().get(cat);
             if (sites == null) continue;
-            col.addView(heading(App.t(cat.equals(Cats.LIVE) ? R.string.home_live_tv_count : R.string.home_sports_sites_count, sites.size())));
+            adds.add(() -> col.addView(heading(App.t(cat.equals(Cats.LIVE) ? R.string.home_live_tv_count : R.string.home_sports_sites_count, sites.size()))));
             Grid grid = new Grid(col);
-            for (Sites.Site s : sites) grid.add(s);
+            for (Sites.Site s : sites) adds.add(() -> grid.add(s));
         }
+        inBatches(adds, 30, built);
     }
 
     /**
@@ -2846,8 +2860,8 @@ public class Home extends Activity {
         card.setClipToOutline(true);
         card.setTag("h" + e.url);
         focusable(card, dp(12));
-        // Resume: the episode's own page, with the backdrop up while the app presses play and hands over to the player
-        card.setOnClickListener(v -> startActivity(WebActivity.open(this, e.site, e.siteUrl, e.url).putExtra("play", true).putExtra("name", e.title)));
+        // The title's page: Resume where it was left, Restart, or another site. A card never matched to the catalog: its page, as before
+        card.setOnClickListener(v -> catalogTitle(e, true));
         onHold(card, v -> {
             new AlertDialog.Builder(this).setTitle(e.title)
                 .setItems(new String[]{App.t(R.string.home_open_site_home, e.site), App.t(R.string.home_remove_continue)}, (d, i) -> {
@@ -2859,6 +2873,38 @@ public class Home extends Activity {
         if (firstCard == null) firstCard = card;
         return card;
     }
+
+    /**
+     * Finds a Continue watching card's title in the catalog (an older card has only its name: the first title of that exact name)
+     * and keeps it on the card. `open`: then opens the title's page, or the card's own page when the catalog has no such title.
+     */
+    void catalogTitle(History.Entry e, boolean open) {
+        Runnable page = () -> startActivity(WebActivity.open(this, e.site, e.siteUrl, e.url).putExtra("play", true).putExtra("name", e.title));
+        if (!e.id.isEmpty()) { if (open) openCard(e); return; }
+        App.io.execute(() -> {
+            Catalog.Title found = null;
+            List<Catalog.Title> l = Catalog.list(e.episode != null && !e.episode.isEmpty() ? "series" : "movie", "search=" + Uri.encode(e.title));
+            for (int i = 0; l != null && i < l.size() && found == null; i++) if (History.same(l.get(i).name).equals(History.same(e.title))) found = l.get(i);
+            Catalog.Title f = found;
+            runOnUiThread(() -> {
+                if (f != null) History.link(e, f.id, f.type, f.tmdb, f.anime);   // on the main thread, like every other history write
+                if (!open || isFinishing()) return;
+                if (f == null) { page.run(); return; }
+                e.id = f.id;
+                e.type = f.type;
+                e.tmdb = f.tmdb;
+                e.anime = f.anime;
+                openCard(e);
+            });
+        });
+    }
+
+    void openCard(History.Entry e) {
+        startActivity(new Intent(this, TitleActivity.class).putExtra("id", e.id).putExtra("type", e.type.isEmpty() ? "movie" : e.type).putExtra("name", e.title)
+            .putExtra("poster", "").putExtra("tmdb", e.tmdb).putExtra("anime", e.anime));   // the card's picture is often a wide one: the page fetches the poster
+    }
+
+    static final java.util.Set<String> looked = new java.util.HashSet<>();   // cards already looked up this run (found or not)
 
     View siteCard(Sites.Site s, boolean markFavorite) {
         LinearLayout card = new LinearLayout(this);
@@ -2913,6 +2959,7 @@ public class Home extends Activity {
                 items.add(App.t(R.string.home_open_mirror, Uri.parse(m).getHost()));
                 actions.add(() -> startActivity(WebActivity.open(this, s.name, m, m)));
             }
+            siteMenu(s, items, actions);
             new AlertDialog.Builder(this).setTitle(s.name)
                 .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
             return true;
@@ -2920,6 +2967,9 @@ public class Home extends Activity {
         if (firstCard == null) firstCard = card;
         return card;
     }
+
+    /** More entries for a site's hold menu (the title page adds Move). */
+    void siteMenu(Sites.Site s, List<String> items, List<Runnable> actions) { }
 
     /** What tapping a site card does; the title page overrides it to search for the title there. */
     void openSite(Sites.Site s) {
