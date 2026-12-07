@@ -74,6 +74,7 @@ public class PlayerActivity extends Activity {
     static final int GESTURE_BAR_DP = 140;
 
     ExoPlayer player;
+    NowPlaying nowPlaying;   // tells Android what is playing (media session)
     SurfaceView surface;
     android.view.TextureView texture;   // Crop and Stretch draw here (see fit)
     boolean onTexture;
@@ -1297,6 +1298,10 @@ public class PlayerActivity extends Activity {
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .setPreferredAudioLanguages(audioLanguages()).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
         player.addAnalyticsListener(stats);
+        if (App.tv) {   // Android TV: tell the TV what is playing, for its home screen and remote controls
+            nowPlaying = new NowPlaying(this, player);
+            nowPlaying.describe(title.getText(), epText);
+        }
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
                 if (s == Player.STATE_READY && readyAt == 0 && !getIntent().hasExtra("mime")) WebActivity.pageOnly(streamUrl, false);   // it plays here after all
@@ -1635,6 +1640,7 @@ public class PlayerActivity extends Activity {
 
     void update() {
         if (player == null) return;
+        if (nowPlaying != null) nowPlaying.describe(title.getText(), epText);
         boolean playing = player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
         playPause.setImageResource(playing ? R.drawable.ic_p_pause : R.drawable.ic_p_play);
         long dur = player.getDuration(), pos = pending >= 0 ? pending : player.getCurrentPosition();
@@ -3055,6 +3061,7 @@ public class PlayerActivity extends Activity {
         App.main.removeCallbacks(hideNotice);
         if (booster != null) { booster.release(); booster = null; }
         if (voices != null) { voices.release(); voices = null; }
+        if (nowPlaying != null) { nowPlaying.release(); nowPlaying = null; }
         if (player != null) { player.release(); player = null; }
         if (previousProxy != null) ProxySelector.setDefault(previousProxy);
         super.onDestroy();
