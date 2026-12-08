@@ -2051,7 +2051,7 @@ public class PlayerActivity extends Activity {
             acts.add(() -> { player.seekTo(0); player.play(); say(App.t(R.string.player_from_start)); });
             icons.add(R.drawable.ic_p_restart);
         }
-        if (!getIntent().hasExtra("mime") && getCallingActivity() != null && WebActivity.active != null) {   // came from a site's page
+        if (!getIntent().hasExtra("mime") && getIntent().hasExtra("pageUrl") && WebActivity.active != null) {   // came from a site's page
             labels.add(App.t(R.string.player_site_player));
             acts.add(() -> {
                 App.prefs.edit().putBoolean("native", false).apply();
