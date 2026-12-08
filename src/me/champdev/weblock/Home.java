@@ -2432,7 +2432,7 @@ public class Home extends Activity {
         });
         secBox.addView(check);
         if (!Iptv.sweeping) {   // the count parses every channel list the first time: off the main thread (5 s on a slow TV)
-            TextView help = (TextView) ((LinearLayout) ((LinearLayout) check).getChildAt(1)).getChildAt(1);
+            TextView help = check.findViewWithTag("help");
             final int id = built;
             App.io.execute(() -> { int dead = Iptv.deadCount(); runOnUiThread(() -> { if (id == built) help.setText(App.t(R.string.home_offline_now, dead)); }); });
         }
@@ -2960,6 +2960,7 @@ public class Home extends Activity {
         left.addView(text(title, sp(14, 14), TEXT, true));
         TextView h = text(help, sp(11, 11), MUTED, false);
         h.setPadding(0, dp(1), 0, 0);
+        h.setTag("help");   // a row whose help is filled in later finds it by this
         h.setMaxLines(2);   // compact: a long help is cut after two lines
         h.setEllipsize(TextUtils.TruncateAt.END);
         left.addView(h);
