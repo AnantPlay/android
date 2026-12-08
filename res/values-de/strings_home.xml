@@ -118,8 +118,11 @@
     <string name="home_clear_mylist_title">Meine Liste leeren?</string>
     <string name="home_clear_mylist_msg">Entfernt alle %1$d Titel, die du gespeichert hast.</string>
     <string name="home_mylist_cleared">Meine Liste geleert</string>
-    <string name="home_adult">Erwachsenensender</string>
-    <string name="home_adult_help">Zeigt die Kategorie Erwachsene im IPTV-Tab. Standardmäßig aus.</string>
+    <string name="home_adult_help">Zeigt die Kategorie Erwachsene im IPTV-Tab und fügt ihre Senderlisten aus deinen Quellen hinzu. Standardmäßig aus.</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">Ein Video, das auf einer Seite startet, wechselt in den AnantPlayer. Aus: Es bleibt im Player der Seite; der AnantPlayer-Knopf auf der Seite wechselt trotzdem.</string>
+    <string name="home_light_pages">Leichte Seiten</string>
+    <string name="home_light_pages_help">Seiten öffnen schneller: animierte GIFs werden übersprungen, Hintergrund- und Vorschauvideos nicht geladen, Bewegungseffekte enden sofort und riesige Filmbilder kommen kleiner. Ausschalten, wenn eine Seite falsch aussieht.</string>
     <string name="home_none">Keine</string>
     <string name="home_add_playlist_help">Füg eine Playlist oder einen einzelnen Stream-Link (.m3u8) ein oder melde dich mit Xtream an. Jede Playlist bekommt im IPTV-Tab ihre eigene Reihe.</string>
     <string name="home_playlist_channels_one">%1$d Sender. Drücken zum Entfernen.</string>

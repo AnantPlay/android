@@ -169,6 +169,25 @@ final class Sources {
         return false;
     }
 
+    /** The 18+ channel lists an index offers: Settings shows them as one Mature entry, added and removed together. */
+    static List<Source> mature(String indexUrl) {
+        List<Source> out = new ArrayList<>();
+        for (Source s : listed(indexUrl)) if (s.adult && s.known()) out.add(s);
+        return out;
+    }
+
+    /** Adds every Mature list of every added index that is not added yet, downloads them, then runs done on the main thread. */
+    static void addMature(Runnable done) {
+        List<Source> missing = new ArrayList<>();
+        for (String i : indexes()) for (Source s : mature(i)) if (!isAdded(s.url) && !contains(missing, s.url)) { add(s); missing.add(s); }
+        if (missing.isEmpty()) return;
+        Warp.whenSettled(() -> App.io.execute(() -> {
+            for (Source s : missing) fetch(s);
+            changed();
+            App.main.post(done);
+        }));
+    }
+
     // ---- files ----
 
     static File file(String url, String ext) {

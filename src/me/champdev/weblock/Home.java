@@ -1166,6 +1166,7 @@ public class Home extends Activity {
         whenNear((View) row.getParent(), () -> App.io.execute(() -> {
             List<String[]> tiles = new ArrayList<>();   // {list, brand, name, color}
             if (only == null) for (Catalog.Brand b : Catalog.brands(list)) tiles.add(new String[]{list, b.id, b.name, b.color});
+            if (only == null && list.equals("studios") && Catalog.mature()) for (Catalog.Brand b : Catalog.brands("mature")) tiles.add(new String[]{"mature", b.id, b.name, b.color});
             else for (String[] o : only) for (Catalog.Brand b : Catalog.brands(o[0])) if (b.id.equals(o[1])) tiles.add(new String[]{o[0], b.id, b.name, b.color});
             runOnUiThread(() -> {
                 if (id != built) return;
@@ -1270,10 +1271,11 @@ public class Home extends Activity {
         }
         firstCard = null;   // the remote opens on the first poster, not on a site or a language chip (focusContent)
         if (category.equals(Cats.ANIME)) titleRow(App.t(R.string.home_new_anime), "", "series", Catalog.NEW_ANIME, -1);
+        if (genres.getOrDefault(tab, "").startsWith(Catalog.EROTIC) && !Catalog.mature()) genres.remove(tab);   // Mature was switched off
         String genre = fixedGenre.isEmpty() ? genres.getOrDefault(tab, firstList()) : fixedGenre;
         if (fixedGenre.isEmpty()) platformRow(type);
         // The chips say which list this is; only the Anime tab has one fixed list, under its own heading
-        col.addView(fixedGenre.isEmpty() ? genreChips() : heading(App.t(R.string.home_popular_animation)));
+        col.addView(fixedGenre.isEmpty() ? genreChips(type) : heading(App.t(R.string.home_popular_animation)));
         if (genre.startsWith(Catalog.LANG)) languageRows(type, genre.substring(Catalog.LANG.length()));
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
@@ -1297,7 +1299,7 @@ public class Home extends Activity {
 
     static boolean localDown;   // the language lists could not be reached: open on New until the app restarts
 
-    View genreChips() {
+    View genreChips(String type) {
         LinearLayout chips = new LinearLayout(this);
         chips.setClipChildren(false);
         String now = genres.getOrDefault(tab, firstList());
@@ -1307,9 +1309,10 @@ public class Home extends Activity {
         all.add(Catalog.NEW);
         all.add("");
         all.addAll(java.util.Arrays.asList(Catalog.GENRES));
+        if (Catalog.mature()) all.add(Catalog.EROTIC + type);
         for (String g : all) {
             TextView c = chip(v -> { genres.put(tab, g); focusGenre = g; build(); });
-            c.setText(g.isEmpty() ? App.t(R.string.home_popular) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g.startsWith(Catalog.LANG) ? g.substring(Catalog.LANG.length()) : g);
+            c.setText(g.isEmpty() ? App.t(R.string.home_popular) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g.startsWith(Catalog.LANG) ? g.substring(Catalog.LANG.length()) : g.startsWith(Catalog.EROTIC) ? "Erotic" : g);
             c.setTextColor(g.equals(now) ? BG : TEXT);
             c.setBackground(rounded(g.equals(now) ? TEXT : CARD, dp(22)));
             focusable(c, dp(22));
@@ -2037,8 +2040,11 @@ public class Home extends Activity {
         section("IPTV", R.drawable.ic_live);
         if (Iptv.adultAvailable()) {
             TextView adultValue = new TextView(this);
-            secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_adult), App.t(R.string.home_adult_help), adultValue, v -> {
-                App.prefs.edit().putBoolean("adult", !Iptv.adultOn()).apply();
+            // named like the category it shows; switching it on also adds the 18+ lists the sources offer, as one
+            secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_group_mature), App.t(R.string.home_adult_help), adultValue, v -> {
+                boolean on = !Iptv.adultOn();
+                App.prefs.edit().putBoolean("adult", on).apply();
+                if (on) Sources.addMature(() -> { if (!isFinishing()) rebuild(); });
                 rebuild();
             }));
             adultValue.setText(App.t(Iptv.adultOn() ? R.string.home_on : R.string.home_off));
@@ -2073,6 +2079,14 @@ public class Home extends Activity {
         }));
 
         section(App.t(R.string.home_player), R.drawable.ic_pb_play);
+        TextView nativeValue = new TextView(this);
+        boolean nat = App.prefs.getBoolean("native", true);
+        secBox.addView(settingRow(R.drawable.ic_pb_play, App.t(R.string.home_native_player), App.t(R.string.home_native_player_help), nativeValue, v -> {
+            App.prefs.edit().putBoolean("native", !App.prefs.getBoolean("native", true)).apply();
+            rebuild();
+        }));
+        nativeValue.setText(App.t(nat ? R.string.home_on : R.string.home_off));
+        nativeValue.setTextColor(nat ? GREEN : MUTED);
         TextView subValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_p_subs, App.t(R.string.home_subtitles), App.t(R.string.home_subtitles_help), subValue, v ->
             Subs.panel(this, false, () -> subValue.setText(Subs.sizeLabel() + " \u00B7 " + Subs.offsetLabel()), this::rebuild)));
@@ -2206,6 +2220,13 @@ public class Home extends Activity {
         boolean cats = App.prefs.getBoolean("cats", false);
         catsValue.setText(App.t(cats ? R.string.home_loading_cats : R.string.home_loading_spinner));
         catsValue.setTextColor(cats ? GREEN : MUTED);
+        TextView lightValue = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_light_pages), App.t(R.string.home_light_pages_help), lightValue, v -> {
+            App.prefs.edit().putBoolean("lightPages", !WebActivity.light()).apply();
+            rebuild();
+        }));
+        lightValue.setText(App.t(WebActivity.light() ? R.string.home_on : R.string.home_off));
+        lightValue.setTextColor(WebActivity.light() ? GREEN : MUTED);
         secBox.addView(settingRow(R.drawable.ic_refresh, App.t(R.string.sources_refresh), App.t(R.string.sources_refresh_help), null, v -> {
             toast(App.t(R.string.sources_checking));
             App.io.execute(() -> {

@@ -68,6 +68,31 @@ public class CatalogTest {
         check("kind anime", k.kind().equals("Anime"));
         aio();
         check("brand whole list: a short last file was its end", Catalog.brandPage(Catalog.BRAND + "marvel/movie&skip=137", false).isEmpty());
+        // not out yet = left out of every list
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 8);
+        Catalog.Title soon = new Catalog.Title();
+        soon.released = "2026-12-18T00:00:00.000Z";
+        check("a release ten days ahead is upcoming", soon.upcoming(day) == true);
+        soon.released = "2026-12-08T00:00:00.000Z";
+        check("out today is not upcoming", soon.upcoming(day) == false);
+        soon.released = "";
+        soon.year = "2027";
+        check("no day, next year: upcoming", soon.upcoming(day) == true);
+        soon.year = "2026";
+        check("no day, this year: shown", soon.upcoming(day) == false);
+        soon.year = "2019-2023";
+        check("an old series is shown", soon.upcoming(day) == false);
+        check("a list drops what is not out", Catalog.parseList("{\"metas\":[{\"id\":\"tt1\",\"name\":\"Out\",\"released\":\"2020-01-01T00:00:00.000Z\"},{\"id\":\"tt2\",\"name\":\"Later\",\"released\":\"2999-01-01T00:00:00.000Z\"}]}", "movie").size() == 1);
+
+        int y = java.time.LocalDate.now().getYear();
+        String dated = "{\"id\":\"tt%d\",\"name\":\"Out %d\",\"released\":\"2020-01-01T00:00:00.000Z\"}", undated = "{\"id\":\"tt%d\",\"name\":\"New %d\",\"releaseInfo\":\"" + y + "\"}";
+        StringBuilder withDays = new StringBuilder("{\"metas\":["), noDays = new StringBuilder("{\"metas\":[");
+        for (int i = 1; i <= 4; i++) withDays.append(String.format(dated, i, i)).append(',');
+        withDays.append(String.format(undated, 9, 9)).append("]}");
+        for (int i = 1; i <= 5; i++) noDays.append(String.format(undated, i, i)).append(i < 5 ? "," : "]}");
+        check("a list with release days drops this year's title that has none", Catalog.parseList(withDays.toString(), "movie").size() == 4);
+        check("a list without release days keeps this year's titles", Catalog.parseList(noDays.toString(), "series").size() == 5);
+
         System.out.println(fails == 0 ? "catalog tests passed" : fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }

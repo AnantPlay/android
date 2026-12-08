@@ -124,6 +124,8 @@
     <string name="player_pause">Pause</string>
     <string name="player_sub_dub">Sub / Dub: %1$s</string>
     <string name="player_home">Home</string>
+    <string name="player_site_player">Use the site\'s player</string>
+    <string name="player_site_player_toast">AnantPlayer off: videos stay on the site. Settings, Player turns it back on</string>
     <string name="player_more">More</string>
     <string name="player_channels">Channels</string>
     <string name="player_more_watch">More to watch</string>

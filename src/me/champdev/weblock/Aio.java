@@ -332,7 +332,7 @@ final class Aio {
                 if (t != null) out.add(t);
             }
         } catch (JSONException ignored) { }
-        return out;
+        return Catalog.released(out);
     }
 
     /** One of the addon's metas as a Title (its videos counted the IMDb way); null without an IMDb id or a name. */

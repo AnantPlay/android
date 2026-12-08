@@ -18,6 +18,7 @@
     <string name="sources_title_links">Tautan judul</string>
     <string name="sources_type_sites">Situs</string>
     <string name="sources_type_playlist">Saluran</string>
+    <string name="sources_lists">%1$d daftar</string>
     <string name="sources_type_deeplinks">Tautan judul</string>
     <string name="sources_add_index">Tambah indeks lewat tautan</string>
     <string name="sources_add_index_help">Daftar sumber yang di-host seseorang: index.json atau sources.txt lama</string>

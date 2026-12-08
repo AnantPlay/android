@@ -118,8 +118,11 @@
     <string name="home_clear_mylist_title">¿Vaciar Mi lista?</string>
     <string name="home_clear_mylist_msg">Quita los %1$d títulos que guardaste.</string>
     <string name="home_mylist_cleared">Se vació Mi lista</string>
-    <string name="home_adult">Canales para adultos</string>
-    <string name="home_adult_help">Muestra la categoría Adultos en la pestaña IPTV. Desactivado por defecto.</string>
+    <string name="home_adult_help">Muestra la categoría Adultos en la pestaña IPTV y agrega sus listas de canales de tus fuentes. Desactivado por defecto.</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">Un video que empieza en un sitio pasa a AnantPlayer. Desactivado: se queda en el reproductor del sitio; el botón AnantPlayer de la página aún lo pasa.</string>
+    <string name="home_light_pages">Páginas ligeras</string>
+    <string name="home_light_pages_help">Los sitios abren más rápido: se omiten los GIF animados, no se descargan los videos de fondo ni de vista previa, los efectos de movimiento terminan al instante y las imágenes enormes de películas llegan más pequeñas. Desactívalo si un sitio se ve mal.</string>
     <string name="home_none">Ninguna</string>
     <string name="home_add_playlist_help">Pega una lista o un enlace de transmisión (.m3u8), o inicia sesión con Xtream. Cada lista tiene su propia fila en la pestaña IPTV.</string>
     <string name="home_playlist_channels_one">%1$d canal. Presiona para quitar.</string>

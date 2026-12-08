@@ -1210,6 +1210,7 @@ public class PlayerActivity extends Activity {
     }
 
     static final int RESULT_FAILED = RESULT_FIRST_USER;   // the player gave up on the stream (Back is RESULT_CANCELED)
+    static final int RESULT_SITE = RESULT_FIRST_USER + 1;   // the user turned AnantPlayer off here: the page's player carries on ("at" = ms)
 
     void startPlayer(String url) {
         Log.i(TAG, "stream " + url + " headers " + getIntent().getStringExtra("headers"));
@@ -2049,6 +2050,16 @@ public class PlayerActivity extends Activity {
             labels.add(App.t(R.string.player_restart));
             acts.add(() -> { player.seekTo(0); player.play(); say(App.t(R.string.player_from_start)); });
             icons.add(R.drawable.ic_p_restart);
+        }
+        if (!getIntent().hasExtra("mime") && getCallingActivity() != null && WebActivity.active != null) {   // came from a site's page
+            labels.add(App.t(R.string.player_site_player));
+            acts.add(() -> {
+                App.prefs.edit().putBoolean("native", false).apply();
+                Toast.makeText(this, App.t(R.string.player_site_player_toast), Toast.LENGTH_LONG).show();
+                setResult(RESULT_SITE, new android.content.Intent().putExtra("at", player.isCurrentMediaItemLive() ? 0 : player.getCurrentPosition()));
+                finish();
+            });
+            icons.add(R.drawable.ic_language);
         }
         labels.add(App.t(R.string.player_home));
         acts.add(() -> Home.goHome(this));

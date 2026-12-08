@@ -118,8 +118,11 @@
     <string name="home_clear_mylist_title">Kosongkan Daftar saya?</string>
     <string name="home_clear_mylist_msg">Menghapus semua %1$d judul yang kamu simpan.</string>
     <string name="home_mylist_cleared">Daftar saya dikosongkan</string>
-    <string name="home_adult">Saluran dewasa</string>
-    <string name="home_adult_help">Menampilkan kategori Dewasa di tab IPTV. Nonaktif secara default.</string>
+    <string name="home_adult_help">Menampilkan kategori Dewasa di tab IPTV dan menambahkan daftar salurannya dari sumbermu. Nonaktif secara default.</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">Video yang mulai di situs pindah ke AnantPlayer. Nonaktif: tetap di pemutar situs itu; tombol AnantPlayer di halaman masih bisa memindahkannya.</string>
+    <string name="home_light_pages">Halaman ringan</string>
+    <string name="home_light_pages_help">Situs terbuka lebih cepat: GIF animasi dilewati, video latar dan pratinjau tidak diunduh, efek gerak langsung selesai, dan gambar film yang sangat besar dimuat lebih kecil. Matikan jika situs terlihat salah.</string>
     <string name="home_none">Tidak ada</string>
     <string name="home_add_playlist_help">Tempel playlist atau satu tautan stream (.m3u8), atau masuk dengan Xtream. Setiap playlist punya barisnya sendiri di tab IPTV.</string>
     <string name="home_playlist_channels_one">%1$d saluran. Tekan untuk menghapus.</string>

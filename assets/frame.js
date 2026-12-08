@@ -8,6 +8,55 @@
 // before it plays, so the page keeps its Play button and the TV does not spend its decoder on video nobody watches.
 // It plays when the user just pressed OK or clicked, when the app starts the page's player (__apAllowPlay), and always on a
 // watch / play page. Only the page itself and trailer hosts' frames: embedded players are left alone.
+// Light pages (Settings, Sites; the app also turns GIFs into one clear pixel and asks big film pictures smaller): motion ends at
+// once, and the page is told the user wants less of it, so carousels and preview players that respect that stay still.
+(() => {
+  if (window.__apLight === undefined) try { window.__apLight = !!(window.AnantPlay && AnantPlay.lightPages && AnantPlay.lightPages()); } catch (e) { window.__apLight = false; }
+  if (/(^|\.)challenges\.cloudflare\.com$/i.test(location.hostname)) window.__apLight = false;   // the "are you human" check runs as the site wrote it
+  if (!window.__apLight || window.__apLit) return;
+  window.__apLit = 1;
+  const put = () => {
+    const st = document.createElement('style');
+    st.textContent = '*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}';
+    document.documentElement.appendChild(st);
+  };
+  if (document.documentElement) put();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); put(); } }).observe(document, { childList: true });
+  const mm = window.matchMedia;
+  window.matchMedia = function (q) {
+    const m = mm.apply(this, arguments);
+    if (/prefers-reduced-motion/i.test(q)) try { Object.defineProperty(m, 'matches', { get: () => /reduce/i.test(q) }); } catch (e) { }
+    return m;
+  };
+  // Animation made by script. Frame callbacks (what canvas, WebGL and tween libraries draw on) run about 12 times a second
+  // instead of 60: a moving background costs a fifth of the GPU, and a player's own controls still update. The times handed
+  // to them are real, so nothing runs slow, it only moves in bigger steps. A <video> does not draw through these
+  const raf = window.requestAnimationFrame.bind(window);
+  let waiting = new Map(), ids = 0, ran = 0, pumping = false;
+  const pump = t => {
+    if (t - ran >= 80) {
+      ran = t;
+      const now = waiting;
+      waiting = new Map();
+      for (const cb of now.values()) try { cb(t); } catch (e) { setTimeout(() => { throw e; }); }
+    }
+    if (waiting.size) raf(pump); else pumping = false;
+  };
+  window.requestAnimationFrame = cb => { waiting.set(++ids, cb); if (!pumping) { pumping = true; raf(pump); } return ids; };
+  window.cancelAnimationFrame = id => { waiting.delete(id); };
+  // element.animate(): at its end state at once (one that never ends is dropped)
+  const animate = Element.prototype.animate;
+  if (animate) Element.prototype.animate = function () {
+    const a = animate.apply(this, arguments);
+    try { a.finish(); } catch (e) { try { a.cancel(); } catch (x) { } }
+    return a;
+  };
+  // jQuery's effects (slides, fades): their end state at once
+  const quiet = () => { try { if (window.jQuery && jQuery.fx) jQuery.fx.off = true; } catch (e) { } };
+  document.addEventListener('DOMContentLoaded', quiet);
+  addEventListener('load', quiet);
+})();
+
 (() => {
   if (window.__apAuto) return;
   window.__apAuto = 1;
@@ -23,7 +72,7 @@
     if (d.fp === 'askedq' && e.source) e.source.postMessage({ fp: 'asked', age: Date.now() - okAt }, '*');
     else if (d.fp === 'asked' && e.source === parent && d.age < 5000) {   // this frame is what the press asked for: start what was held
       ok();
-      for (const v of stopped) if (v.isConnected) v.play().catch(() => { });
+      for (const v of stopped) if (v.isConnected) { unpark(v); v.play().catch(() => { }); }
       stopped.clear();
     }
   });
@@ -32,11 +81,28 @@
   for (const t of ['pointerdown', 'click', 'touchstart']) addEventListener(t, e => { if (e.isTrusted) ok(); }, true);
   const watching = () => /\/(watch|play|player|embed|stream)\b|[?&](play|autoplay)=(1|true)\b/i.test(location.pathname + location.search) && window === top;
   const unasked = v => (v.muted || v.defaultMuted || v.loop) && Date.now() - okAt > 2000 && !watching();
-  const stop = v => { v.autoplay = false; v.removeAttribute('autoplay'); v.pause(); if (window !== top) stopped.add(v); };
+  // Light pages: a stopped video also lets go of its file, so it stops downloading; it gets it back when it is allowed to play
+  // (a player fed by script, a blob: address, cannot be given back: it is only paused).
+  // Only a short clip (a trailer, a card preview, under 10 minutes): a film, an episode or a live stream always keeps its file,
+  // whatever started it. A length not known yet is waited for
+  const parked = new Map();
+  const park = v => {
+    if (!window.__apLight || parked.has(v) || String(v.currentSrc || v.src).startsWith('blob:')) return;
+    if (!(v.duration > 0)) { v.addEventListener('loadedmetadata', () => { if (v.paused) park(v); }, { once: true }); return; }
+    if (v.duration > 600) return;
+    const kept = [[v, v.getAttribute('src')], ...[...v.querySelectorAll('source')].map(x => [x, x.getAttribute('src')])].filter(x => x[1]);
+    if (!kept.length) return;
+    parked.set(v, kept);
+    for (const [el] of kept) el.removeAttribute('src');
+    v.preload = 'none';
+    v.load();
+  };
+  const unpark = v => { const kept = parked.get(v); if (!kept) return; parked.delete(v); for (const [el, src] of kept) el.setAttribute('src', src); v.load(); };
+  const stop = v => { v.autoplay = false; v.removeAttribute('autoplay'); v.pause(); park(v); if (window !== top) stopped.add(v); };
   document.addEventListener('play', e => { if (e.target instanceof HTMLMediaElement && unasked(e.target)) stop(e.target); }, true);
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
-    if (!unasked(this)) return play.apply(this, arguments);
+    if (!unasked(this)) { unpark(this); return play.apply(this, arguments); }
     stop(this);
     return Promise.reject(new DOMException('Autoplay is off', 'NotAllowedError'));   // what a browser says when it blocks autoplay: sites show their Play button
   };
@@ -676,6 +742,8 @@
       down(d);
       if (window.__apAllowPlay) window.__apAllowPlay();
       startPlayer();
+      // back from AnantPlayer turned off: on from where it stopped, once the film itself is loaded (an ad before it is shorter)
+      if (d.at > 0) { let n = 0; const t = setInterval(() => { const v = [...document.querySelectorAll('video')].find(x => x.duration > d.at + 5); if (v) v.currentTime = d.at; if (v || ++n > 30) clearInterval(t); }, 1000); }
     } else if (d.fp === 'reply') up(d);
     else if (d.fp === 'click') {
       let it = items.find((_, j) => fid + ':' + j === d.k);

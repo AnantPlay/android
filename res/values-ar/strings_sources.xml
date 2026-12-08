@@ -18,6 +18,7 @@
     <string name="sources_title_links">روابط العناوين</string>
     <string name="sources_type_sites">مواقع</string>
     <string name="sources_type_playlist">قنوات</string>
+    <string name="sources_lists">%1$d قوائم</string>
     <string name="sources_type_deeplinks">روابط العناوين</string>
     <string name="sources_add_index">إضافة فهرس عبر رابط</string>
     <string name="sources_add_index_help">قائمة مصادر يستضيفها شخص ما: ملف index.json أو ملف sources.txt أقدم</string>

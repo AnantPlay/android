@@ -111,6 +111,15 @@ public class SnifferTest {
         Handler.drain();
         check("a switch that did not happen hands it over", sw.found, 2);
 
+        // issue #39: S1E1 went to the player; back on the page S3E5 is picked from the same server folder: the button plays S3E5
+        Rig e39 = new Rig().play("https://site.example/tv/1", "https://cdn.a/hls/s1e1.m3u8");
+        e39.s.handedOff(e39.s.best());
+        e39.play("https://site.example/tv/1", "https://cdn.a/hls/s3e5.m3u8");
+        check("after a hand-off the stream started since is the one", e39.s.lastSeen().url, "https://cdn.a/hls/s3e5.m3u8");
+        Rig same = new Rig().play("https://site.example/tv/1", "https://cdn.a/hls/s1e1.m3u8");
+        same.s.handedOff(same.s.best());
+        check("nothing new since: still the stream handed over", same.s.lastSeen().url, "https://cdn.a/hls/s1e1.m3u8");
+
         System.out.println(fails == 0 ? "all passed" : fails + " failed");
         if (fails > 0) System.exit(1);
     }

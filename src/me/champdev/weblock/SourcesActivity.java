@@ -69,7 +69,7 @@ public class SourcesActivity extends Home {
         }
         boolean adult = App.prefs.getBoolean("adult", false);
         for (Sources.Source s : listed) {
-            if (s.adult && !adult) continue;
+            if (s.adult && (s.known() || !adult)) continue;   // one Mature row below stands for all of them; none of it with Mature off
             boolean on = Sources.isAdded(s.url), loading = busy.contains(s.url);
             TextView value = new TextView(this);
             String name = s.name.isEmpty() ? App.t(R.string.sources_title_links) : s.name;
@@ -85,6 +85,29 @@ public class SourcesActivity extends Home {
             value.setText(App.t(!s.known() ? R.string.home_none : loading ? R.string.sources_loading : on ? R.string.sources_added : R.string.sources_add));
             value.setTextColor(on ? GREEN : s.known() ? ACCENT : MUTED);
         }
+        List<Sources.Source> mature = Sources.mature(index);
+        if (!adult || mature.isEmpty()) return;
+        boolean all = true;
+        for (Sources.Source s : mature) all &= Sources.isAdded(s.url);
+        boolean on = all, loading = busy.contains("mature:" + index);
+        TextView value = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_group_mature), App.t(R.string.sources_type_playlist) + " · " + App.t(R.string.sources_lists, mature.size()), value, v -> {
+            if (busy.contains("mature:" + index)) return;
+            if (on) { for (Sources.Source s : mature) Sources.remove(s.url); build(); return; }
+            busy.add("mature:" + index);
+            build();
+            Warp.whenSettled(() -> App.io.execute(() -> {
+                for (Sources.Source s : mature) if (!Sources.isAdded(s.url)) { Sources.add(s); Sources.fetch(s); }
+                Sources.changed();
+                runOnUiThread(() -> {
+                    busy.remove("mature:" + index);
+                    toast(App.t(R.string.sources_added_toast, App.t(R.string.home_group_mature)));
+                    if (!isFinishing()) build();
+                });
+            }));
+        }));
+        value.setText(App.t(loading ? R.string.sources_loading : on ? R.string.sources_added : R.string.sources_add));
+        value.setTextColor(on ? GREEN : ACCENT);
     }
 
     void fetchIndex(String index) {

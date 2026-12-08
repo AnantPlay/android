@@ -118,8 +118,11 @@
     <string name="home_clear_mylist_title">مسح قائمتي؟</string>
     <string name="home_clear_mylist_msg">يزيل كل العناوين التي حفظتها (%1$d).</string>
     <string name="home_mylist_cleared">تم مسح قائمتي</string>
-    <string name="home_adult">قنوات البالغين</string>
-    <string name="home_adult_help">يعرض فئة «للبالغين» في تبويب IPTV. متوقف افتراضيًا.</string>
+    <string name="home_adult_help">يعرض فئة «للبالغين» في تبويب IPTV ويضيف قوائم قنواتها من مصادرك. متوقف افتراضيًا.</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer. متوقف: يبقى في مشغّل الموقع نفسه؛ وزر AnantPlayer في الصفحة ما زال ينقله.</string>
+    <string name="home_light_pages">صفحات خفيفة</string>
+    <string name="home_light_pages_help">تفتح المواقع أسرع: تُتخطّى صور GIF المتحركة، ولا تُنزَّل مقاطع الخلفية والمعاينة، وتنتهي تأثيرات الحركة فورًا، وتأتي صور الأفلام الضخمة بحجم أصغر. أوقفه إن بدا موقع غير سليم.</string>
     <string name="home_none">لا شيء</string>
     <string name="home_add_playlist_help">الصق قائمة تشغيل أو رابط بث واحد (.m3u8)، أو سجّل الدخول عبر Xtream. تحصل كل قائمة على صف خاص بها في تبويب IPTV.</string>
     <string name="home_playlist_channels_one">%1$d قناة. اضغط للإزالة.</string>

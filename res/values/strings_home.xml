@@ -122,8 +122,11 @@
     <string name="home_clear_mylist_title">Clear My list?</string>
     <string name="home_clear_mylist_msg">Removes all %1$d titles you saved.</string>
     <string name="home_mylist_cleared">My list cleared</string>
-    <string name="home_adult">Adult channels</string>
-    <string name="home_adult_help">Shows the Mature category on the IPTV tab. Off by default.</string>
+    <string name="home_adult_help">Shows the Mature category on the IPTV tab and adds its channel lists from your sources. Off by default.</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">A video that starts on a site moves to AnantPlayer. Off: it stays in the site\'s own player; the AnantPlayer button on the page still moves one.</string>
+    <string name="home_light_pages">Light pages</string>
+    <string name="home_light_pages_help">Sites open faster: animated GIFs are skipped, background and preview videos are not downloaded, motion effects end at once, and huge movie pictures come smaller. Turn it off if a site looks wrong.</string>
     <string name="home_none">None</string>
     <string name="home_add_playlist_help">Paste a playlist or a single stream link (.m3u8), or sign in with Xtream. Each playlist gets its own row on the IPTV tab.</string>
     <string name="home_playlist_channels_one">%1$d channel. Press to remove.</string>

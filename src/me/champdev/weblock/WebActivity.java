@@ -452,8 +452,11 @@ public class WebActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 sniffer.request(r.getUrl().toString(), r.getRequestHeaders());
                 String host = r.getUrl().getHost();
-                if (host == null || r.isForMainFrame() || !AdBlock.enabled() || !AdBlock.blocked(host) || sameSite("https://" + host, siteUrl)) return null;
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                if (host == null || r.isForMainFrame()) return null;
+                if (AdBlock.enabled() && AdBlock.blocked(host) && !sameSite("https://" + host, siteUrl))
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                // the desktop runtimes cannot put an answer in place of the real one (an empty one only blocks the host)
+                return light() && !App.mac ? lighter(r.getUrl(), r.getRequestHeaders()) : null;
             }
 
             @Override public void onPageStarted(WebView v, String url, Bitmap f) { mainNavAt = SystemClock.uptimeMillis(); pageError = false; }
@@ -573,6 +576,38 @@ public class WebActivity extends Activity {
     String backAt;   // the page Back from the player came to: a stream it starts after that waits for the AnantPlayer button
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
     final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); };
+
+    // ---- Light pages (Settings, Sites): the heavy things a site loads that nobody watches ----
+
+    static boolean light() {
+        return App.prefs.getBoolean("lightPages", true);
+    }
+
+    static final byte[] BLANK_GIF = Base64.decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", Base64.DEFAULT);
+
+    /**
+     * Any WebView thread. GIFs become one clear pixel (the page keeps its layout, no broken picture), and a film picture asked for at
+     * its full size from the movie database's image server (several MB each, a page shows dozens) comes 1280 wide. Null = as asked.
+     * The rest of the engine is in frame.js: motion that ends at once, and background videos that never download.
+     */
+    static WebResourceResponse lighter(Uri u, Map<String, String> headers) {
+        String path = String.valueOf(u.getPath()).toLowerCase(java.util.Locale.ROOT);
+        // only a GIF the page shows as a picture (an <img> asks with "Accept: image/..."): stream servers name video pieces
+        // .gif or .png too, and a player's script asks for those with "Accept: */*". The video itself is never touched here
+        String accept = null;
+        if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) if ("accept".equalsIgnoreCase(h.getKey())) accept = h.getValue();
+        if (path.endsWith(".gif")) return accept != null && accept.startsWith("image/") ? new WebResourceResponse("image/gif", null, new ByteArrayInputStream(BLANK_GIF)) : null;
+        if (!"image.tmdb.org".equals(u.getHost()) || !path.startsWith("/t/p/original/")) return null;
+        try {
+            java.net.HttpURLConnection c = Warp.connect(u.toString().replace("/t/p/original/", "/t/p/w1280/"), Warp.proxyFor(u.getHost()), 8000, 15000);
+            if (c.getResponseCode() != 200) { c.disconnect(); return null; }
+            String mime = c.getContentType() == null ? "image/jpeg" : c.getContentType().replaceAll(";.*", "").trim();
+            return new WebResourceResponse(mime, null, 200, "OK",
+                Collections.singletonMap("Access-Control-Allow-Origin", "*"), c.getInputStream());
+        } catch (Exception e) {
+            return null;   // the full size, then
+        }
+    }
 
     /**
      * Stream hosts that let only their own page play (a server that answers a browser and refuses any other player, or video packed
@@ -946,6 +981,10 @@ public class WebActivity extends Activity {
             Pointer.videoAt = SystemClock.uptimeMillis();
         }
 
+        @JavascriptInterface public boolean lightPages() {
+            return light();
+        }
+
         @JavascriptInterface public boolean cleanVideo() {
             return App.prefs.getBoolean("cleanvideo", true);
         }
@@ -993,12 +1032,13 @@ public class WebActivity extends Activity {
                 getIntent().removeExtra("episode");
             }
             web.evaluateJavascript(CHIP, null);
-            if (res == PlayerActivity.RESULT_FAILED) {
-                // The player could not play it: the site's own player carries on (it was held still for ours), and a stream whose
-                // server refused ours is left to the page from now on
+            if (res == PlayerActivity.RESULT_FAILED || res == PlayerActivity.RESULT_SITE) {
+                // The player could not play it, or was turned off: the site's own player carries on (it was held still for ours),
+                // from where ours stopped; a stream whose server refused ours is left to the page from now on
                 Sniffer.Hit h = sniffer.lastSeen();
                 if (h != null && data != null && data.getBooleanExtra("refused", false)) pageOnly(h.url, true);
-                web.evaluateJavascript("postMessage({fp:'play'},'*')", null);
+                long at = res == PlayerActivity.RESULT_SITE && data != null ? data.getLongExtra("at", 0) / 1000 : 0;
+                web.evaluateJavascript("postMessage({fp:'play',at:" + at + "},'*')", null);
             } else if (pendingServer == null) web.evaluateJavascript("postMessage({fp:'pause'},'*')", null);
             return;
         }
@@ -1056,6 +1096,9 @@ public class WebActivity extends Activity {
             items.add(App.t(pointer.on ? R.string.web_to_focus : R.string.web_to_pointer));
             acts.add(() -> { pointer.okSwitched = false; pointer.switchMode(); });
         }
+        boolean lite = light();
+        items.add(App.t(R.string.home_light_pages) + ": " + App.t(lite ? R.string.home_on : R.string.home_off));
+        acts.add(() -> { App.prefs.edit().putBoolean("lightPages", !lite).apply(); web.reload(); });
         boolean clean = App.prefs.getBoolean("cleanvideo", true);
         items.add(App.t(clean ? R.string.web_smooth_on : R.string.web_smooth_off));
         acts.add(() -> { App.prefs.edit().putBoolean("cleanvideo", !clean).apply(); toast(App.t(clean ? R.string.web_smooth_off_toast : R.string.web_smooth_on_toast)); });

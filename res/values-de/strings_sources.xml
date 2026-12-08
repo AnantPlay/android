@@ -18,6 +18,7 @@
     <string name="sources_title_links">Titel-Links</string>
     <string name="sources_type_sites">Seiten</string>
     <string name="sources_type_playlist">Sender</string>
+    <string name="sources_lists">%1$d Listen</string>
     <string name="sources_type_deeplinks">Titel-Links</string>
     <string name="sources_add_index">Index per Link hinzufügen</string>
     <string name="sources_add_index_help">Eine Quellenliste, die jemand bereitstellt: eine index.json oder eine ältere sources.txt</string>

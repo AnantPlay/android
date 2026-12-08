@@ -118,8 +118,11 @@
     <string name="home_clear_mylist_title">मेरी लिस्ट खाली करें?</string>
     <string name="home_clear_mylist_msg">आपके सेव किए सभी %1$d टाइटल हट जाएंगे।</string>
     <string name="home_mylist_cleared">मेरी लिस्ट खाली हो गई</string>
-    <string name="home_adult">एडल्ट चैनल</string>
-    <string name="home_adult_help">IPTV टैब पर वयस्क कैटेगरी दिखाता है। डिफ़ॉल्ट रूप से बंद।</string>
+    <string name="home_adult_help">IPTV टैब पर वयस्क कैटेगरी दिखाता है और आपके सोर्स से उसकी चैनल लिस्टें जोड़ता है। डिफ़ॉल्ट रूप से बंद।</string>
+    <string name="home_native_player">AnantPlayer</string>
+    <string name="home_native_player_help">साइट पर शुरू होने वाला वीडियो AnantPlayer में चला जाता है। बंद: वह साइट के अपने प्लेयर में ही चलता है; पेज पर AnantPlayer बटन से फिर भी भेज सकते हैं।</string>
+    <string name="home_light_pages">हल्के पेज</string>
+    <string name="home_light_pages_help">साइटें जल्दी खुलती हैं: एनिमेटेड GIF छोड़ दिए जाते हैं, बैकग्राउंड और प्रीव्यू वीडियो डाउनलोड नहीं होते, मोशन इफ़ेक्ट तुरंत खत्म होते हैं और बहुत बड़ी फ़िल्म तस्वीरें छोटी आती हैं। कोई साइट गलत दिखे तो बंद करें।</string>
     <string name="home_none">कोई नहीं</string>
     <string name="home_add_playlist_help">प्लेलिस्ट या एक स्ट्रीम लिंक (.m3u8) पेस्ट करें, या Xtream से साइन इन करें। हर प्लेलिस्ट को IPTV टैब पर अपनी अलग रो मिलती है।</string>
     <string name="home_playlist_channels_one">%1$d चैनल। हटाने के लिए दबाएं।</string>

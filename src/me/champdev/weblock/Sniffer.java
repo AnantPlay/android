@@ -55,6 +55,7 @@ final class Sniffer {
     /** Forget what was seen and watch for the next stream (new page, or another server picked). */
     void fresh() {
         manifests.clear();
+        since = 0;
         subs.clear();
         armed = true;
         handed = "";
@@ -86,7 +87,12 @@ final class Sniffer {
         stale.clear();
         armed = false;
         handed = folder(h.url);
+        since = manifests.size();
     }
+
+    // How many streams were seen before the last hand-off: what the page starts after it (another episode picked on the page,
+    // often from the same server folder) is what the AnantPlayer button means, not the episode handed over before (issue #39)
+    private volatile int since;
 
     // Same host and one folder inside the other = the same stream's playlists; anything else is another server
     private static boolean related(String a, String b) {
@@ -184,7 +190,9 @@ final class Sniffer {
     /** HLS before DASH; among HLS the newest master playlist, else the first one asked for. */
     Hit best() {
         Hit first = null, master = null, dash = null;
-        for (Hit h : manifests) {
+        Hit[] all = manifests.toArray(new Hit[0]);   // a copy: the WebView's threads add to the list meanwhile
+        for (int i = since < all.length ? since : 0; i < all.length; i++) {
+            Hit h = all[i];
             if (h.dash) { if (dash == null) dash = h; continue; }
             if (first == null) first = h;
             if (h.master) master = h;

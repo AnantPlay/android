@@ -127,7 +127,7 @@ final class Recs {
                 t.poster = m.optJSONObject("coverImage") == null ? "" : m.getJSONObject("coverImage").optString("large");
                 t.year = m.optJSONObject("startDate") == null || m.getJSONObject("startDate").isNull("year") ? "" : String.valueOf(m.getJSONObject("startDate").optInt("year"));
                 t.anime = true;
-                if (!t.name.isEmpty()) out.add(t);
+                if (!t.name.isEmpty() && !t.upcoming()) out.add(t);
             }
         } catch (IOException | JSONException e) {
             android.util.Log.w("Recs", "anime " + imdb + ": " + e.getMessage());
