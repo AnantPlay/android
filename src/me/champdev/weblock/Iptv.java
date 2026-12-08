@@ -56,7 +56,12 @@ final class Iptv {
         boolean adult;
     }
 
-    private static List<Channel> cache;
+    private static volatile List<Channel> cache;
+
+    /** The lists are parsed (all() answers at once); the first all() after a start parses every list: seconds on a slow TV. */
+    static boolean ready() {
+        return cache != null;
+    }
     static volatile boolean loading;
 
     static File file(String name) {
@@ -809,6 +814,15 @@ final class Iptv {
             for (Channel c : g.getValue()) if (c.country.equals(me.country) && c.adult == me.adult && have.add(c.url)) out.add(c);
         }
         return out;
+    }
+
+    /** The list a channel was last picked from (its row, or the grid as filtered): the player's Channels strip and +/- go through it. */
+    static volatile List<Channel> pickedFrom;
+
+    /** Plays c, picked from `from` (a row or the filtered grid; null: from elsewhere, the player then goes by its category). */
+    static void play(android.content.Context ctx, Channel c, List<Channel> from) {
+        pickedFrom = from;
+        play(ctx, c);
     }
 
     static void play(android.content.Context ctx, Channel c) {

@@ -93,7 +93,7 @@ public class PlayerActivity extends Activity {
     long hideAt;
     LinearLayout chipRow, centerRow;
     final List<LinearLayout> chips = new ArrayList<>();
-    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore;
+    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
     boolean qualityInMore, downloadInMore;   // phone: the row is narrow, so these two (picked now and then) are in More
     boolean audioFromPage;   // the language button lists the page's languages (Sub / Dub, English / Hindi), not the stream's audio tracks
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -167,7 +167,12 @@ public class PlayerActivity extends Activity {
         Subs.delayMs = 0;   // timing belongs to one video
         // The manifest says fullUser: a phone opens the player the way it is held (no landscape flash), a TV is landscape anyway.
         // The Full screen button turns a phone by hand.
-        if (getIntent().hasExtra("mime")) sibs = Iptv.siblings(channel());   // a live channel: its neighbours
+        if (getIntent().hasExtra("mime")) {   // a channel: the row or filtered grid it was picked from, else its category's neighbours
+            List<Iptv.Channel> from = Iptv.pickedFrom;
+            boolean in = false;
+            if (from != null) for (Iptv.Channel c : from) in |= c.url.equals(channel());
+            sibs = in && from.size() > 1 ? from : Iptv.siblings(channel());
+        }
         buildUi();
         routeThroughWarp();
         startPlayer(url);
@@ -568,6 +573,8 @@ public class PlayerActivity extends Activity {
         seek.setPadding(dp(14), dp(14), dp(14), dp(14));   // a finger-sized strip to grab
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
         seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Home.ACCENT));
+        seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x80FFFFFF));   // what is buffered ahead: plain to see
+        seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x40FFFFFF));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
                 if (user) pending = p;
@@ -613,6 +620,7 @@ public class PlayerActivity extends Activity {
         chipCast = chip(R.drawable.ic_p_cast, () -> { if (casting != null) openRemote(); else pickTv(); });
         chipRotate = chip(R.drawable.ic_p_fullscreen, () -> { if (App.mac) pcFullScreen(!pcFull); else setRequestedOrientation(landscape()
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); });
+        chipHome = chip(R.drawable.ic_p_home, () -> Home.goMature(this));   // a TV's way back to the 18+ tab: in the row the remote reaches
         bar.addView(chipRow, new LinearLayout.LayoutParams(-1, -2));
         overlay.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         controls = overlay;
@@ -657,7 +665,7 @@ public class PlayerActivity extends Activity {
         skp.setMargins(0, 0, dp(24), dp(150));
         root.addView(skipBtn, skp);
 
-        if (getIntent().getBooleanExtra("adult", false)) {
+        if (getIntent().getBooleanExtra("adult", false) && (!App.tv || App.mac)) {   // touch and mouse; a TV has the Home chip in the row
             adultHome = circle(R.drawable.ic_p_home, 40, () -> Home.goMature(this));
             adultHome.setFocusable(true);
             adultHome.setContentDescription(App.t(R.string.player_home));
@@ -1081,6 +1089,7 @@ public class PlayerActivity extends Activity {
         boolean full = App.mac ? pcFull : landscape();
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(full ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
         show(chipRotate, !App.tv || PC_CAN_FULL, App.t(!full ? R.string.player_full_screen : App.mac ? R.string.player_exit_full_screen : R.string.player_portrait));
+        show(chipHome, App.tv && !App.mac && getIntent().getBooleanExtra("adult", false), App.t(R.string.player_home));
         qualityInMore = !App.tv && chipQuality.getVisibility() == View.VISIBLE;
         downloadInMore = !App.tv && chipDownload.getVisibility() == View.VISIBLE;
         if (qualityInMore) chipQuality.setVisibility(View.GONE);
@@ -2074,7 +2083,7 @@ public class PlayerActivity extends Activity {
             icons.add(R.drawable.ic_language);
         }
         labels.add(App.t(R.string.player_home));
-        acts.add(() -> Home.goHome(this));
+        acts.add(() -> { if (getIntent().getBooleanExtra("adult", false)) Home.goMature(this); else Home.goHome(this); });
         icons.add(R.drawable.ic_p_home);
         int[] ids = new int[icons.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = icons.get(i);

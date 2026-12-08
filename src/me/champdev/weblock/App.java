@@ -84,11 +84,13 @@ public class App extends Application {
         // Main process only: a WebView sandbox process also runs onCreate and must not lock an unlock already given
         if (android.os.Build.VERSION.SDK_INT < 28 || getPackageName().equals(getProcessName())) prefs.edit().putBoolean("adult", false).apply();   // getProcessName is Android 9+: on 8 it would crash every start
         Update.schedule(this, false);   // the hourly check, with the app closed too
-        // A new version may read things the kept brand file (6 hours) does not have yet: after an update it is fetched again
+        // A new version may read things the kept brand file (6 hours) and index copies (12 hours) do not have yet: after an
+        // update the brand file is fetched again, and the indexes count as old so the next start fetches them (their lists follow)
         try {
             long updated = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
             if (prefs.getLong("brandsFor", 0) != updated) {
                 Catalog.file(Catalog.COLLECTIONS).delete();
+                for (String i : Sources.indexes()) Sources.indexFile(i).setLastModified(0);
                 prefs.edit().putLong("brandsFor", updated).apply();
             }
         } catch (PackageManager.NameNotFoundException ignored) { }

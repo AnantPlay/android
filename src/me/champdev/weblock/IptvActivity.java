@@ -126,7 +126,7 @@ public class IptvActivity extends Home {
         list.setAdapter(adapter);
         list.setOnItemClickListener((a, v, i, id) -> {
             if (SystemClock.uptimeMillis() - rightClickAt < 1000) return;   // the release of a right click, not a click
-            Iptv.play(this, shown.get(i));
+            Iptv.play(this, shown.get(i), new ArrayList<>(shown));   // the grid as filtered: the player goes through the same channels
         });
         list.setOnItemLongClickListener((a, v, i, id) -> { star(shown.get(i)); return true; });   // a right click too (Home)
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));

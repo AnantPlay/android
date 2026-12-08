@@ -123,7 +123,6 @@
     <string name="home_clear_mylist_title">Clear My list?</string>
     <string name="home_clear_mylist_msg">Removes all %1$d titles you saved.</string>
     <string name="home_mylist_cleared">My list cleared</string>
-    <string name="home_mature_hint">The 18+ tab is hidden. Tap About 10 times (its heading or version line) to turn it on for good, or hold Menu for 10 seconds on a tab screen to show it until the app closes. Tap About 10 times again to turn the permanent one off.</string>
     <string name="home_mature_holding">Keep holding… %1$d</string>
     <string name="home_mature_taps_left">%1$d more taps</string>
     <string name="home_mature_perm_on">18+ permanently on</string>

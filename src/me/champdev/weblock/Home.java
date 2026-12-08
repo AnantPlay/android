@@ -1572,7 +1572,17 @@ public class Home extends Activity {
      * IPTV, in the order people reach for channels: what you watched, your stars, your own playlists and pins,
      * your country's channels, then every category and country as a compact list.
      */
+    /** The channel lists are parsed; else they are parsed off the main thread (seconds on a slow TV) and the tab is drawn again. */
+    boolean channelsReady() {
+        if (Iptv.ready()) return true;
+        col.addView(note(App.t(R.string.home_loading_channels)));
+        final int t = tab;
+        App.io.execute(() -> { Iptv.all(); runOnUiThread(() -> { if (tab == t && !isFinishing()) build(); }); });
+        return false;
+    }
+
     void iptvTab() {
+        if (!channelsReady()) return;
         LinearLayout h = new LinearLayout(this);
         h.setGravity(Gravity.CENTER_VERTICAL);
         List<Iptv.Channel> all = Iptv.all();
@@ -1810,6 +1820,7 @@ public class Home extends Activity {
         }
         col.addView(views);
         if (!matureView.isEmpty()) { matureTitles(matureView); return; }
+        if (!channelsReady()) return;
 
         int cols = across(6, 3, 150);
         List<Iptv.Channel> hist = new ArrayList<>();
@@ -1880,7 +1891,7 @@ public class Home extends Activity {
         if (list.isEmpty()) return;
         col.addView(heading(title, String.valueOf(list.size())));
         LinearLayout r = row();
-        for (Iptv.Channel c : list.subList(0, Math.min(kind.equals("history") ? list.size() : 14, list.size()))) r.addView(channelCard(c, cols, kind));
+        for (Iptv.Channel c : list.subList(0, Math.min(kind.equals("history") ? list.size() : 14, list.size()))) r.addView(channelCard(c, cols, kind, kind.equals("history") ? null : list));
         if (all == null || list.size() <= allFrom) return;
         TextView more = text(App.t(R.string.home_all_count, list.size()), sp(14, 13), TEXT, true);
         more.setGravity(Gravity.CENTER);
@@ -2025,6 +2036,11 @@ public class Home extends Activity {
     }
 
     View channelCard(Iptv.Channel c, int cols, String row) {
+        return channelCard(c, cols, row, null);
+    }
+
+    /** `from`: the row's whole list, what the player's Channels strip and +/- go through (null: the channel's category). */
+    View channelCard(Iptv.Channel c, int cols, String row, List<Iptv.Channel> from) {
         boolean vod = row.equals("vod");   // a video list's group row: wide tile, cover fills it (no margins)
         int px = dp(squareDp(cols));
         View t = channelTile(c, null, px, vod);
@@ -2034,7 +2050,7 @@ public class Home extends Activity {
         focusable(t, dp(14));
         t.setTag("c" + c.url);
         if (firstCard == null) firstCard = t;
-        t.setOnClickListener(v -> Iptv.play(this, c));
+        t.setOnClickListener(v -> Iptv.play(this, c, from));
         // Hold OK (or press Menu): take it off this row, or star it
         onHold(t, v -> {
             List<String> items = new ArrayList<>();
@@ -2097,6 +2113,8 @@ public class Home extends Activity {
             if (vod) {
                 info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xB3000000}));
                 info.setPadding(dp(10), dp(20), dp(10), dp(8));
+            info.setGravity(Gravity.START);   // a video: name and kind both on the left
+            name.setGravity(Gravity.START);
                 t.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
             } else t.addView(info, new FrameLayout.LayoutParams(-1, size * 9 / 20, Gravity.BOTTOM));
         } else {
@@ -2391,8 +2409,7 @@ public class Home extends Activity {
             confirm(App.t(R.string.home_clear_mylist_title), App.t(R.string.home_clear_mylist_msg, listed), App.t(R.string.home_clear), () -> { App.prefs.edit().remove("mylist").apply(); rebuild(); toast(App.t(R.string.home_mylist_cleared)); })));
 
         section("IPTV", R.drawable.ic_live);
-        // No Mature switch here any more: the 18+ tab is hidden (About version taps or a Menu hold show it)
-        secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_group_mature), App.t(R.string.home_mature_hint), null, v -> toast(App.t(R.string.home_mature_hint))));
+        // Nothing about 18+ here: the tab is hidden, and only the guide says how to show it
         secBox.addView(settingRow(R.drawable.ic_add, App.t(R.string.home_add_playlist_title), App.t(R.string.home_add_playlist_help), null, v -> addPlaylistDialog()));
         for (String url : Iptv.mine()) {
             int n = Iptv.parse(Iptv.read(Iptv.mineFile(url)), false).size();
@@ -2407,12 +2424,18 @@ public class Home extends Activity {
         }));
         deadValue.setText(App.t(Iptv.hideDead() ? R.string.home_on : R.string.home_off));
         deadValue.setTextColor(Iptv.hideDead() ? GREEN : MUTED);
-        secBox.addView(settingRow(R.drawable.ic_refresh, App.t(R.string.home_check_channels), Iptv.sweeping ? App.t(R.string.home_checking_progress, Iptv.sweepDone, Iptv.sweepTotal) : App.t(R.string.home_offline_now, Iptv.deadCount()), null, v -> {
+        View check = settingRow(R.drawable.ic_refresh, App.t(R.string.home_check_channels), Iptv.sweeping ? App.t(R.string.home_checking_progress, Iptv.sweepDone, Iptv.sweepTotal) : "\u2026", null, v -> {
             if (Iptv.sweeping) { toast(App.t(R.string.home_already_checking)); return; }
             Iptv.health.clear();
             toast(App.t(R.string.home_checking_background));
             Iptv.sweep();
-        }));
+        });
+        secBox.addView(check);
+        if (!Iptv.sweeping) {   // the count parses every channel list the first time: off the main thread (5 s on a slow TV)
+            TextView help = (TextView) ((LinearLayout) ((LinearLayout) check).getChildAt(1)).getChildAt(1);
+            final int id = built;
+            App.io.execute(() -> { int dead = Iptv.deadCount(); runOnUiThread(() -> { if (id == built) help.setText(App.t(R.string.home_offline_now, dead)); }); });
+        }
         secBox.addView(settingRow(R.drawable.ic_download, App.t(R.string.home_refresh_iptv), App.t(R.string.home_refresh_iptv_help), null, v -> {
             toast(App.t(R.string.home_downloading_channels));
             App.io.execute(() -> {

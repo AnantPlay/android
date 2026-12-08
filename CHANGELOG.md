@@ -5,7 +5,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 ## 2.30.0
 
 ### ✨ New
-- **18+ tab**: everything adult now lives on one hidden tab, and nowhere else (no Erotic chip on Movies or TV, no adult studio in Studios, no adult site in Home's Continue watching, no Mature card on the IPTV tab). Tap the version line in *Settings, About* 10 times to show it for good (10 more taps hide it), or hold **Menu** for 10 seconds on a tab screen (the logo on a phone) to show it until the app closes.
+- **18+ tab**: everything adult now lives on one hidden tab, and nowhere else (no Erotic chip on Movies or TV, no adult studio in Studios, no adult site in Home's Continue watching, no Mature card on the IPTV tab). How to show it is in the guide (*Mature channels*), not in the app.
 - **Three views on the 18+ tab**: *Live and videos* (its own Continue watching and Favorites, adult sites with your own added by **+**, live TV channels, then videos in rows by kind and studio instead of by the list they came from), *Movies* and *Series* (the streaming sites in one row, adult film studios, and the Erotic list).
 - **Adult TV channels that do not go stale**: about 40 adult TV channels that play from their own pages: the app opens the page for a moment and moves the stream to AnantPlayer.
 - **More adult film studios**: six now, films and series.
