@@ -79,6 +79,10 @@ public class App extends Application {
         super.onCreate();
         app = this;
         prefs = getSharedPreferences("fmhyplay", MODE_PRIVATE);   // the name from before the rename: changing it would wipe everyone's settings
+        // The 18+ app-open unlock (a 10 second Menu hold) ends at every cold start; the permanent one (10 taps
+        // on Settings, About, the version line) is the other setting and stays.
+        // Main process only: a WebView sandbox process also runs onCreate and must not lock an unlock already given
+        if (android.os.Build.VERSION.SDK_INT < 28 || getPackageName().equals(getProcessName())) prefs.edit().putBoolean("adult", false).apply();   // getProcessName is Android 9+: on 8 it would crash every start
         Update.schedule(this, false);   // the hourly check, with the app closed too
         // A new version may read things the kept brand file (6 hours) does not have yet: after an update it is fetched again
         try {

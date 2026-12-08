@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Settings, Sources: AnantPlay's index is always offered, added only on request, plus any index added by link. An added index lists
- * its sources, each with its own Add; only added sources are downloaded. 18+ ones show once 18+ is switched on.
+ * its sources, each with its own Add; only added sources are downloaded. 18+ ones show once 18+ is unlocked.
  */
 public class SourcesActivity extends Home {
     static final List<String> busy = new ArrayList<>();   // indexes and sources being downloaded right now
@@ -67,7 +67,7 @@ public class SourcesActivity extends Home {
             secBox.addView(settingRow(R.drawable.ic_refresh, App.t(loading ? R.string.sources_loading : R.string.sources_unreachable), index, null, v -> fetchIndex(index)));
             return;
         }
-        boolean adult = App.prefs.getBoolean("adult", false);
+        boolean adult = Iptv.adultShown();
         for (Sources.Source s : listed) {
             if (s.adult && (s.known() || !adult)) continue;   // one Mature row below stands for all of them; none of it with Mature off
             boolean on = Sources.isAdded(s.url), loading = busy.contains(s.url);

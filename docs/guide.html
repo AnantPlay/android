@@ -188,18 +188,21 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 </ul>
 
 <h2 id="mature">Mature channels</h2>
-<p>Adult (18+) channels are off by default and never mixed into the other categories. To turn them on:</p>
-<ol>
-<li>Open <i>Settings, Sources</i> and add the <b>AnantPlay index</b> if it is not added yet (<i>Add this index</i>). Without an index that offers 18+ lists, the switch in the next step does not show.</li>
-<li>Open <i>Settings, IPTV</i> and switch <b>Mature</b> on. This also adds the index's 18+ channel lists, all of them at once, and downloads them.</li>
-<li>Go to the <b>IPTV</b> tab: the <b>Mature</b> card is under Categories. Its channels are sorted by the list they come from (the checked list first), and channels that are on two lists show once.</li>
-</ol>
+<p>Everything adult (18+) lives on its own <b>18+</b> tab, which is hidden: nothing adult shows on the other tabs, in Home's Continue watching or in the IPTV categories. Two ways show the tab:</p>
 <ul>
-<li>In <i>Settings, Sources</i> the 18+ lists are one <b>Mature</b> row under the index (shown while the switch is on): press it to add or remove them together.</li>
-<li>Switching <i>Mature</i> off hides the category and the row again; the lists stay added, so switching it on later shows them at once.</li>
-<li><b>Movies and series:</b> with <i>Mature</i> on, the Movies and TV tabs get an <b>Erotic</b> genre chip after the other genres, and the <b>Studios</b> row on Home shows studios that make mostly adult films. With it off neither shows.</li>
-<li><b>Your own 18+ playlist:</b> add it with <b>+ Playlist</b> like any other (see below). It gets its own row near the top of the IPTV tab, under the name you give it, whether <i>Mature</i> is on or off.</li>
+<li><b>For good:</b> tap the version line (or the heading) in <i>Settings, About</i> 10 times, like Android's developer options. 10 more taps turn it off again.</li>
+<li><b>Until the app closes:</b> hold <b>Menu</b> for 10 seconds on a tab screen (on a phone, hold the logo); a bar counts down. Hold again, or press <b>Lock 18+</b> on the tab, to hide it.</li>
 </ul>
+<p>The tab has three views on chips at the top:</p>
+<ul>
+<li><b>Live and videos:</b> its own Continue watching and Favorites, adult sites (press <b>+</b> to add one of yours; hold one to remove it), live TV channels, then videos in rows by kind and studio. A TV channel that plays from its own page opens that page for a moment and moves to AnantPlayer, so its link never goes stale.</li>
+<li><b>Movies</b> and <b>Series:</b> the streaming sites in one row, adult film studios, and the <b>Erotic</b> list.</li>
+</ul>
+<ol>
+<li>The first time, press <b>Sources</b> (top right of the tab), add the <b>AnantPlay index</b> if it is not added yet, and press its <b>Mature</b> row: that adds every 18+ list of the index at once and downloads them.</li>
+<li>Lists the index adds later join them by themselves, and lists it drops are removed.</li>
+<li><b>Your own 18+ playlist:</b> add it with <b>+ Playlist</b> like any other (see below). It gets its own row near the top of the IPTV tab, under the name you give it.</li>
+</ol>
 
 <h2 id="addstream">Add a stream or playlist</h2>
 <p>Press <b>+ Playlist</b> on the IPTV tab (or <i>Settings, Add a playlist or stream</i>), paste a link and press <i>Add</i>. Give it a name: that is its row on the IPTV tab. Two kinds of link work:</p>
@@ -220,7 +223,7 @@ adb install -r AnantPlay-TV-vX.Y.Z.apk</code></pre>
 <ol>
 <li>Open <i>Settings, Sources</i>. The <b>AnantPlay index</b> is listed there; press <i>Add this index</i>.</li>
 <li>Its sources appear below it, each with an <b>Add</b> button: streaming sites, channel playlists, title links. Add the ones you want; they download at once and refresh every 12 hours (<i>Settings, Sites, Refresh sources</i> does it now).</li>
-<li>Press a source again to remove it. 18+ lists show as one <b>Mature</b> row, and only after <i>Settings, IPTV, Mature</i> is switched on (see <a href="#mature">Mature channels</a>).</li>
+<li>Press a source again to remove it. 18+ lists show as one <b>Mature</b> row, and only while the 18+ tab is shown (see <a href="#mature">Mature channels</a>).</li>
 </ol>
 <p><b>Your own index:</b> <i>Add an index by link</i> takes a link to an <code>index.json</code> you host anywhere (a repository, a gist, your own server). The format is described in <a href="https://github.com/AnantPlay/index">AnantPlay/index</a>; an older <code>sources.txt</code> list (<code>label|url</code>, <code>@deeplinks|url</code>) works too.</p>
 <p>Updating from FMHYPlay 2.20.1 or older adds the index and the sources you had for you, once.</p>

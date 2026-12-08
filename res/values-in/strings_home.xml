@@ -118,7 +118,6 @@
     <string name="home_clear_mylist_title">Kosongkan Daftar saya?</string>
     <string name="home_clear_mylist_msg">Menghapus semua %1$d judul yang kamu simpan.</string>
     <string name="home_mylist_cleared">Daftar saya dikosongkan</string>
-    <string name="home_adult_help">Menampilkan kategori Dewasa di tab IPTV dan menambahkan daftar salurannya dari sumbermu. Nonaktif secara default.</string>
     <string name="home_native_player">AnantPlayer</string>
     <string name="home_native_player_help">Video yang mulai di situs pindah ke AnantPlayer. Nonaktif: tetap di pemutar situs itu; tombol AnantPlayer di halaman masih bisa memindahkannya.</string>
     <string name="home_light_pages">Halaman ringan</string>

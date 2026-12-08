@@ -132,6 +132,7 @@ public class Home extends Activity {
             });
         }
         if (tabs() && state == null) tab = 0;
+        if (getIntent().getBooleanExtra("mature", false)) tab = MATURE;   // the adult home buttons land here (a recreated Home would otherwise start on Home)
         setContentView(withNav(sv));
         Warp.listeners.add(warpChanged);
 
@@ -186,6 +187,8 @@ public class Home extends Activity {
     @Override protected void onPause() {
         super.onPause();
         col.removeCallbacks(heroTick);   // the picture stops changing while another screen is up (onResume draws Home again)
+        cancelHold();
+        aboutTaps = 0;   // leaving Settings restarts the About tap count
         View f = getCurrentFocus();
         focusKey = null;
         focusPath = null;
@@ -366,6 +369,15 @@ public class Home extends Activity {
         // so Down at the end of a page jumped into the rail.) Left and Right cross between the two.
         int k = e.getKeyCode();
         View f = getCurrentFocus();
+        // 18+ for this app open: holding Menu 10 seconds on a tab screen shows the tab, holding again locks it
+        // (OK cannot be it: holding OK toggles cursor/focus mode). A short Menu tap here does nothing now
+        // (holding OK still opens a card's options); letting go early starts the count over, and the release
+        // after a completed hold opens nothing (swallowMenuUp)
+        if (k == android.view.KeyEvent.KEYCODE_MENU && swallowMenuUp) { swallowMenuUp = false; return true; }
+        if (tabs() && k == android.view.KeyEvent.KEYCODE_MENU) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) { if (e.getRepeatCount() == 0) startHold(true); return true; }
+            if (e.getAction() == android.view.KeyEvent.ACTION_UP) { cancelHold(); return true; }
+        }
         if (App.tv && f != null && (k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_DOWN) && !(f instanceof EditText)) {
             android.view.ViewGroup zone = inside(f, page) ? page : railView != null && inside(f, railView) ? (android.view.ViewGroup) railView : null;
             if (zone != null) {
@@ -399,7 +411,7 @@ public class Home extends Activity {
         if (refreshing) return;
         Catalog.expire();
         final int t = tab;
-        if (t != 3 && t != 5) {   // poster rows show their placeholders while they load: that is the sign
+        if (t != 3 && t != 5 && t != 6) {   // poster rows show their placeholders while they load: that is the sign
             build();
             if (t == 0) App.io.execute(() -> Sources.refresh(Sources.SITES));
             return;
@@ -411,7 +423,9 @@ public class Home extends Activity {
         lp.setMargins(0, dp(8), 0, dp(8));
         col.addView(spin, 0, lp);
         App.io.execute(() -> {
-            if (t == 5) Iptv.refresh(); else Sources.refresh(Sources.SITES);
+            if (t == 5) Iptv.refresh();
+            else if (t == 6) { Iptv.refresh(); Sources.refresh(Sources.SITES); }
+            else Sources.refresh(Sources.SITES);
             runOnUiThread(() -> { refreshing = false; if (tab == t) build(); });
         });
     }
@@ -450,6 +464,8 @@ public class Home extends Activity {
         stepCards = 0;
         focusFirst = false;
         col.removeCallbacks(heroTick);
+        cancelHold();
+        swallowMenuUp = false;
         heroBox = null;
         heroImg = heroPending = null;
         heroAt = 0;
@@ -459,6 +475,7 @@ public class Home extends Activity {
         built++;
         cardW = App.tv ? 220 : 156;   // a site grid on another tab resizes the shared card width
         cardH = App.tv ? 92 : 62;
+        if (tab == MATURE && !Iptv.adultShown()) tab = 0;   // locked: an adult site's home button or a lock lands on Home, never on 18+
         styleTabs();
         switch (tab) {
             case 0: buildHome(); sourcesNotice(); break;
@@ -467,6 +484,7 @@ public class Home extends Activity {
             case 3: sportsTab(); break;
             case 4: catalogTab("series", Cats.ANIME, Catalog.POPULAR_ANIME); break;
             case 5: iptvTab(); break;
+            case 6: matureTab(); break;
             default: settingsTab();
         }
         View first = firstCard;
@@ -493,7 +511,7 @@ public class Home extends Activity {
         for (Events.Event e : live) for (String[] l : e.links) matchHosts.add(Sites.hostOf(l[1]));
         List<History.Entry> history = History.list();
         // a host a match links to counts only when it is no general streaming site (its films stay)
-        history.removeIf(e -> e.siteUrl != null && (Sites.live(e.siteUrl) || matchHosts.contains(Sites.hostOf(e.siteUrl)) && !Sites.general(e.siteUrl)));
+        history.removeIf(e -> e.siteUrl != null && (Sites.live(e.siteUrl) || Sites.adultSite(e.siteUrl) || matchHosts.contains(Sites.hostOf(e.siteUrl)) && !Sites.general(e.siteUrl)));   // 18+ sites: never on Home
         if (!history.isEmpty()) {
             col.addView(heading(App.t(R.string.home_continue_watching)));
             LinearLayout row = row();
@@ -510,8 +528,8 @@ public class Home extends Activity {
             favHead.addView(iconButton(R.drawable.ic_delete, App.t(R.string.home_clear_all_favorites), v -> confirmClearFavorites(favs.size())));
             col.addView(favHead);
             LinearLayout favRow = row();
+            favRow.addView(addCard());   // the + first: a new favourite lands at the front, next to it
             for (Sites.Site s : favs) favRow.addView(siteCard(s, false));
-            favRow.addView(addCard());
         }
 
         List<Catalog.Title> mine = Catalog.mine();
@@ -846,10 +864,11 @@ public class Home extends Activity {
     // ---- tabs ----
 
     static final int[] TABS = {R.string.home_tab_home, R.string.home_tab_movies, R.string.home_tab_tv, R.string.home_tab_sports, R.string.home_tab_anime,
-        R.string.home_tab_iptv, R.string.home_tab_settings};
-    static final int SETTINGS = 6;
+        R.string.home_tab_iptv, R.string.home_tab_mature, R.string.home_tab_settings};
+    static final int SETTINGS = 7;
+    static final int MATURE = 6;   // the 18+ tab: not drawn while locked (About taps or a Menu hold shows it)
     final List<TextView> tabViews = new ArrayList<>();
-    static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_movie, R.drawable.ic_tv, R.drawable.ic_trophy, R.drawable.ic_sparkle, R.drawable.ic_live, R.drawable.ic_settings};
+    static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_movie, R.drawable.ic_tv, R.drawable.ic_trophy, R.drawable.ic_sparkle, R.drawable.ic_live, 0, R.drawable.ic_settings};   // MATURE has no icon: the emoji in its label shows instead
     static int tab;
     static final Map<Integer, String> genres = new HashMap<>();
     static String focusGenre;
@@ -870,18 +889,21 @@ public class Home extends Activity {
         if (App.tv) bar.setOrientation(LinearLayout.VERTICAL);
         else bar.setBackgroundColor(NAV);
         for (int i = 0; i < SETTINGS; i++) {   // Settings is the gear (top bar on a phone, foot of the rail on a TV)
+            if (i == MATURE && !Iptv.adultShown()) continue;   // hidden until About taps or a Menu hold shows it
             final int n = i;
-            TextView t = text(App.t(TABS[i]), 11, MUTED, true);
-            t.setContentDescription(t.getText());
+            boolean mature = i == MATURE;
+            TextView t = text(mature ? "\uD83D\uDD1E" : App.t(TABS[i]), mature ? 20 : 11, MUTED, true);   // 🔞 only for the 18+ tab, no icon drawable, no text label: about one icon tall
+            t.setContentDescription(mature ? App.t(TABS[i]) : t.getText());
             tabViews.add(t);
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
-            t.setPadding(0, dp(App.tv ? 6 : 8), 0, dp(App.tv ? 5 : 7));
-            LinearLayout.LayoutParams lp = App.tv ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1);
-            if (App.tv) lp.setMargins(0, dp(1), 0, dp(1));
+            t.setPadding(0, dp(App.tv ? 4 : 6), 0, dp(App.tv ? 3 : 5));
+            // TV: weighted slots spread the tabs evenly over the rail's height (content centred in each);
+            // phone: weighted across, as before
+            LinearLayout.LayoutParams lp = App.tv ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(0, -2, 1);
             t.setLayoutParams(lp);
             // One line: a long name ("Configuración") gets a smaller font instead of wrapping
-            t.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> {
+            if (i != MATURE) t.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> {
                 float room = r - l - dp(App.tv ? 6 : 14);   // clear of the neighbours and of a rounded screen corner
                 if (room > 0 && t.getPaint().measureText(t.getText().toString()) > room && t.getTextSize() > dp(8))
                     t.post(() -> t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * room / t.getPaint().measureText(t.getText().toString())));
@@ -912,22 +934,22 @@ public class Home extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setGravity(Gravity.CENTER_HORIZONTAL);
-        r.setPadding(dp(7), dp(14), dp(7), dp(10));
+        r.setPadding(dp(7), dp(8), dp(7), dp(6));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
-        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(30), dp(30));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(26), dp(26));
         r.addView(logo, ll);
+        holdable(logo);
         TextView name = brand(10);
         name.setGravity(Gravity.CENTER);
-        name.setPadding(0, dp(2), 0, dp(8));
+        name.setPadding(0, dp(1), 0, dp(3));
         r.addView(name);
         ImageView search = iconButton(R.drawable.ic_search, App.t(R.string.home_search), v -> startActivity(new Intent(this, SearchActivity.class)));
         search.setColorFilter(TEXT);
         search.setBackground(rounded(CARD, dp(22)));
-        ((LinearLayout.LayoutParams) search.getLayoutParams()).setMargins(0, 0, 0, dp(6));
+        ((LinearLayout.LayoutParams) search.getLayoutParams()).setMargins(0, 0, 0, dp(2));
         r.addView(search);
-        r.addView(tabBar, new LinearLayout.LayoutParams(-1, -2));
-        r.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
+        r.addView(tabBar, new LinearLayout.LayoutParams(-1, 0, 1));   // the tabs spread evenly over the rail's height, in weighted slots
         warpChip = chip(v -> toggleWarp());
         warpChip.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
         r.addView(warpChip);
@@ -935,13 +957,11 @@ public class Home extends Activity {
         gear = iconButton(R.drawable.ic_settings, App.t(R.string.home_tab_settings), v -> selectTab(SETTINGS));
         ((LinearLayout.LayoutParams) gear.getLayoutParams()).setMargins(0, dp(6), 0, 0);
         r.addView(gear);
-        ScrollView fit = new ScrollView(this);   // a short screen or big fonts: the rail scrolls instead of losing its foot
-        fit.setFillViewport(true);
-        fit.setVerticalScrollBarEnabled(false);
-        fit.setBackgroundColor(NAV);
-        fit.addView(r);
-        railView = fit;
-        return fit;
+        // No ScrollView around the rail: weights inside one do not spread (the first tab takes all the spare
+        // height, leaving a gap under Search and a crowd at the foot). The rail is screen height, tabs share it
+        r.setBackgroundColor(NAV);
+        railView = r;
+        return r;
     }
 
     /** On at once; off only after a yes (one stray press on the shield would show sites the real address). */
@@ -974,13 +994,16 @@ public class Home extends Activity {
         }
         for (int i = 0; i < tabViews.size(); i++) {
             TextView t = tabViews.get(i);
-            boolean on = i == tab;
+            boolean on = i == tab;   // the hidden 18+ tab is the last before Settings: index i is tab i either way
             t.setTextColor(on ? TEXT : MUTED);
-            android.graphics.drawable.Drawable d = getDrawable(TAB_ICONS[i]).mutate();
-            d.setBounds(0, 0, dp(22), dp(22));
-            d.setTint(on ? TEXT : MUTED);
-            t.setCompoundDrawablesRelative(null, d, null, null);
-            t.setCompoundDrawablePadding(dp(3));
+            if (TAB_ICONS[i] == 0) t.setAlpha(on || App.tv ? 1f : 0.6f);   // 18+: the emoji keeps its colours, so a phone dims it when not open (a TV marks the open tab with a background)
+            else {
+                android.graphics.drawable.Drawable d = getDrawable(TAB_ICONS[i]).mutate();
+                d.setBounds(0, 0, dp(20), dp(20));
+                d.setTint(on ? TEXT : MUTED);
+                t.setCompoundDrawablesRelative(null, d, null, null);
+                t.setCompoundDrawablePadding(dp(2));
+            }
             if (App.tv) {
                 GradientDrawable idle = rounded(on ? CARD_HI : 0, dp(12)), focused = rounded(CARD_HI, dp(12));
                 focused.setStroke(dp(2), Color.WHITE);
@@ -1090,6 +1113,7 @@ public class Home extends Activity {
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(dp(28), dp(28));
         ll.rightMargin = dp(6);
         bar.addView(logo, ll);
+        holdable(logo);
         TextView name = brand(17);
         name.setPadding(0, 0, dp(10), 0);
         bar.addView(name);
@@ -1166,7 +1190,6 @@ public class Home extends Activity {
         whenNear((View) row.getParent(), () -> App.io.execute(() -> {
             List<String[]> tiles = new ArrayList<>();   // {list, brand, name, color}
             if (only == null) for (Catalog.Brand b : Catalog.brands(list)) tiles.add(new String[]{list, b.id, b.name, b.color});
-            if (only == null && list.equals("studios") && Catalog.mature()) for (Catalog.Brand b : Catalog.brands("mature")) tiles.add(new String[]{"mature", b.id, b.name, b.color});
             else for (String[] o : only) for (Catalog.Brand b : Catalog.brands(o[0])) if (b.id.equals(o[1])) tiles.add(new String[]{o[0], b.id, b.name, b.color});
             runOnUiThread(() -> {
                 if (id != built) return;
@@ -1271,12 +1294,11 @@ public class Home extends Activity {
         }
         firstCard = null;   // the remote opens on the first poster, not on a site or a language chip (focusContent)
         if (category.equals(Cats.ANIME)) titleRow(App.t(R.string.home_new_anime), "", "series", Catalog.NEW_ANIME, -1);
-        if (genres.getOrDefault(tab, "").startsWith(Catalog.EROTIC) && !Catalog.mature()) genres.remove(tab);   // Mature was switched off
         // Two picks, used together: a language (or All) and a genre (All by default). A language with a genre is that language's
-        // list with only that genre's titles kept (every source's titles say their genres); the Erotic list knows no languages
+        // list with only that genre's titles kept (every source's titles say their genres)
         String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
-        boolean both = fixedGenre.isEmpty() && !lang.isEmpty() && !picked.isEmpty() && !picked.startsWith(Catalog.EROTIC);
-        String genre = !fixedGenre.isEmpty() ? fixedGenre : lang.isEmpty() || picked.startsWith(Catalog.EROTIC) ? picked : Catalog.LANG + lang;
+        boolean both = fixedGenre.isEmpty() && !lang.isEmpty() && !picked.isEmpty();
+        String genre = !fixedGenre.isEmpty() ? fixedGenre : lang.isEmpty() ? picked : Catalog.LANG + lang;
         only = both ? picked : "";
         scanned = kept = 0;
         if (fixedGenre.isEmpty()) platformRow(type);
@@ -1324,7 +1346,6 @@ public class Home extends Activity {
     /** Two rows of chips, used together: the languages (All first), and under them the genres (All first; New when no language is picked). */
     View genreChips(String type) {
         String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
-        if (picked.startsWith(Catalog.EROTIC)) lang = "";
         List<String> first = new ArrayList<>(), second = new ArrayList<>();
         String[] own = Catalog.languages(App.region());
         if (own.length > 0) first.add("");
@@ -1332,7 +1353,6 @@ public class Home extends Activity {
         second.add("");
         if (lang.isEmpty()) second.add(Catalog.NEW);   // a language's page has its own New row
         second.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
-        if (Catalog.mature()) second.add(Catalog.EROTIC + type);
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setClipChildren(false);
@@ -1349,12 +1369,12 @@ public class Home extends Activity {
         for (String g : all) {
             String key = (language ? "l:" : "g:") + g;   // which chip the remote returns to after the screen is drawn again
             TextView c = chip(v -> {
-                if (language) { langs.put(tab, g); if (genres.getOrDefault(tab, "").startsWith(Catalog.EROTIC) || genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab); }
-                else { genres.put(tab, g); if (g.startsWith(Catalog.EROTIC)) langs.put(tab, ""); }
+                if (language) { langs.put(tab, g); if (genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab); }
+                else genres.put(tab, g);
                 focusGenre = key;
                 build();
             });
-            c.setText(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g.startsWith(Catalog.EROTIC) ? "Erotic" : g);
+            c.setText(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g);
             c.setTextColor(g.equals(now) ? BG : TEXT);
             c.setBackground(rounded(g.equals(now) ? TEXT : CARD, dp(22)));
             focusable(c, dp(22));
@@ -1581,8 +1601,11 @@ public class Home extends Activity {
             return;
         }
         int cols = across(6, 3, 150);
-        channelRow(App.t(R.string.home_continue_watching), Iptv.history(), cols, "history", 99, null);
-        channelRow(App.t(R.string.home_favorites), Iptv.favorites(), cols, "fav", 14, v -> openIptv("fav", "", App.t(R.string.home_favorites), false));
+        // Mature channels are not on this tab at all, even in Continue watching and Favorites: the 18+ tab has its own
+        List<Iptv.Channel> cleanHist = new ArrayList<>();
+        for (Iptv.Channel c : Iptv.history()) if (!c.adult) cleanHist.add(c);
+        channelRow(App.t(R.string.home_continue_watching), cleanHist, cols, "history", 99, null);
+        channelRow(App.t(R.string.home_favorites), Iptv.list("fav", ""), cols, "fav", 14, v -> openIptv("fav", "", App.t(R.string.home_favorites), false));
         // What you added yourself: a row per playlist under the name you gave it, single stream links together
         List<String> keys = new ArrayList<>(Iptv.mine());
         keys.add(Iptv.STREAMS);
@@ -1594,8 +1617,12 @@ public class Home extends Activity {
         }
         // Pinned lists (a country or category with its chips), each with an All tile that opens it filtered
         for (Iptv.Pin p : Iptv.pins()) {
+            List<Iptv.Channel> pinned = Iptv.filter(Iptv.list(p.type, p.key), p.cat, p.lang);
+            boolean clean = false;
+            for (Iptv.Channel c : pinned) if (!c.adult) { clean = true; break; }
+            if (!clean) continue;   // a mature pin belongs on the 18+ tab, not here
             String title = p.title + (p.cat.isEmpty() ? "" : ", " + groupName(p.cat)) + (p.lang.isEmpty() ? "" : ", " + p.lang);
-            channelRow("\uD83D\uDCCC  " + title, Iptv.filter(Iptv.list(p.type, p.key), p.cat, p.lang), cols, "pin", 0,
+            channelRow("\uD83D\uDCCC  " + title, pinned, cols, "pin", 0,
                 v -> startActivity(new Intent(this, IptvActivity.class).putExtra("type", p.type).putExtra("key", p.key)
                     .putExtra("title", p.title).putExtra("cat", p.cat).putExtra("lang", p.lang)));
         }
@@ -1607,6 +1634,247 @@ public class Home extends Activity {
         col.post(() -> { if (id == built && tab == 5) iptvGroups(country); });
     }
 
+    // ---- 18+ tab: hidden, shown by either of two switches. Tapping the version line in Settings, About 10
+    // times (Android's developer-options tap count) turns it on for good, 10 more taps turn that off. Holding
+    // Menu for 10 seconds on a tab screen shows it for this app open only (App.onCreate clears that at every
+    // cold start); holding again locks it again. The permanent switch wins while it is on.
+
+    int aboutTaps;
+    Runnable tapOnce;   // a fixed section heading that counts taps (About); set just before its section() call
+    Toast tapToast;
+
+    /** Settings, About: its heading and version line count taps; 10 turn the permanent 18+ switch on or off (leaving the screen restarts the count). */
+    void tapAbout() {
+        boolean perm = App.prefs.getBoolean("adultPerm", false);
+        String words;
+        if (++aboutTaps >= 10) {
+            aboutTaps = 0;
+            setMaturePermanent(!perm);
+            words = App.t(perm ? R.string.home_mature_perm_off : R.string.home_mature_perm_on);
+        } else words = App.t(R.string.home_mature_taps_left, 10 - aboutTaps);
+        if (tapToast != null) tapToast.cancel();
+        tapToast = Toast.makeText(this, words, Toast.LENGTH_SHORT);
+        tapToast.show();
+    }
+
+    /** The permanent switch: on carries the tab on its own (the app-open one is cleared), off locks both. */
+    void setMaturePermanent(boolean on) {
+        App.prefs.edit().putBoolean("adultPerm", on).putBoolean("adult", false).apply();
+        refreshNav();
+        build();
+    }
+
+    // ---- the app-open switch: hold Menu (or the logo, on a phone) for 10 seconds, a countdown bar shows the seconds ----
+
+    static final long HOLD_MS = 10000;
+    View holdTrack, holdFill;
+    TextView holdLabel;
+    boolean holding, swallowMenuUp, holdByKey;
+    long holdFrom;
+
+    final Runnable holdTick = new Runnable() {
+        @Override public void run() {
+            if (!holding) return;
+            long left = HOLD_MS - (android.os.SystemClock.uptimeMillis() - holdFrom);
+            if (left <= 0) { toggleMatureSession(); return; }
+            if (holdFill != null && holdTrack != null) {
+                android.view.ViewGroup.LayoutParams lp = holdFill.getLayoutParams();
+                lp.width = (int) (holdTrack.getWidth() * (1f - (float) left / HOLD_MS));
+                holdFill.setLayoutParams(lp);
+            }
+            if (holdLabel != null) holdLabel.setText(App.t(R.string.home_mature_holding, (left + 999) / 1000));
+            col.postDelayed(this, 100);
+        }
+    };
+
+    void startHold(boolean byKey) {
+        if (holding) return;
+        holding = true;
+        holdByKey = byKey;
+        holdFrom = android.os.SystemClock.uptimeMillis();
+        showHoldBar();
+        col.removeCallbacks(holdTick);
+        col.post(holdTick);
+    }
+
+    void cancelHold() {
+        holding = false;
+        if (col != null) col.removeCallbacks(holdTick);
+        hideHoldBar();
+    }
+
+    /** A completed hold: while the permanent switch is on there is nothing to show, and the hold says so instead. */
+    void toggleMatureSession() {
+        holding = false;
+        hideHoldBar();
+        if (App.prefs.getBoolean("adultPerm", false)) toast(App.t(R.string.home_mature_perm_on));
+        else setMatureShown(!App.prefs.getBoolean("adult", false));
+        if (holdByKey) swallowMenuUp = true;   // the Menu still being held: its release must not open a card's options
+    }
+
+    /** A finger can hold the logo the same way: phones have no Menu button. */
+    void holdable(android.view.View v) {
+        v.setOnTouchListener((view, e) -> {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) startHold(false);
+            else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) cancelHold();
+            return true;
+        });
+    }
+
+    /** The countdown at the top while Menu (or the logo) is held: words and a filling track. */
+    void showHoldBar() {
+        hideHoldBar();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(10), dp(10), dp(10), dp(8));
+        holdLabel = text(App.t(R.string.home_mature_holding, HOLD_MS / 1000), sp(14, 13), TEXT, true);
+        holdLabel.setBackground(rounded(CARD_HI, dp(16)));
+        holdLabel.setPadding(dp(16), dp(7), dp(16), dp(7));
+        box.addView(holdLabel);
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(rounded(CARD, dp(5)));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(260), dp(10));
+        tp.topMargin = dp(8);
+        track.setLayoutParams(tp);
+        holdFill = new View(this);
+        holdFill.setBackground(rounded(ACCENT, dp(5)));
+        holdFill.setLayoutParams(new FrameLayout.LayoutParams(0, -1));
+        track.addView(holdFill);
+        box.addView(track);
+        holdTrack = box;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = dp(24);
+        ((android.view.ViewGroup) getWindow().getDecorView()).addView(box, lp);
+    }
+
+    void hideHoldBar() {
+        if (holdTrack != null && holdTrack.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup) holdTrack.getParent()).removeView(holdTrack);
+        holdTrack = holdFill = null;
+        holdLabel = null;
+    }
+
+    /** Shows or hides the 18+ tab and its content for this app open, drawing the tab bar again to match. */
+    void setMatureShown(boolean show) {
+        App.prefs.edit().putBoolean("adult", show).apply();
+        refreshNav();
+        build();
+    }
+
+    /** The page again inside a fresh tab bar (the 18+ tab in or out of it); the page and its scroll are kept. */
+    void refreshNav() {
+        if (!tabs() || page == null) return;
+        android.view.ViewGroup parent = (android.view.ViewGroup) page.getParent();
+        if (parent != null) parent.removeView(page);
+        setContentView(withNav(page));
+    }
+
+    static String matureView = "";   // the 18+ tab's view: "" live channels and videos, "movie" or "series"
+
+    /**
+     * 18+: only mature things, reached only while the tab is shown (About taps or the Menu hold). Three views on chips:
+     * live channels and videos (its own Continue watching and Favorites, Adult Sites, live channels, then videos in rows
+     * by kind and studio), Movies and Series (the sites in one row, the mature studios, the Erotic list). Sources are
+     * managed from the Sources button (top right) only; the Lock button hides the tab again.
+     */
+    void matureTab() {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(heading(App.t(R.string.home_tab_mature)), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView sourcesBtn = chip(v -> openSources());
+        sourcesBtn.setText(App.t(R.string.sources_title));
+        sourcesBtn.setBackground(rounded(CARD, dp(22)));
+        top.addView(sourcesBtn);
+        if (!App.prefs.getBoolean("adultPerm", false)) {   // permanently on: only the About taps turn it off, so no Lock button
+            TextView lock = chip(v -> setMatureShown(false));
+            lock.setText(App.t(R.string.home_mature_lock));
+            lock.setBackground(rounded(CARD, dp(22)));
+            top.addView(lock);
+        }
+        col.addView(top);
+        LinearLayout views = new LinearLayout(this);
+        views.setPadding(0, u(4, 2), 0, u(8, 6));
+        String[] keys = {"", "movie", "series"};
+        int[] names = {R.string.home_adult_live_videos, R.string.home_tab_movies, R.string.home_tab_series};
+        for (int i = 0; i < keys.length; i++) {
+            String k = keys[i], key = "m:" + k;   // the chip the remote returns to after the tab is drawn again
+            boolean on = k.equals(matureView);
+            TextView c = chip(v -> { matureView = k; focusGenre = key; build(); });
+            c.setText(App.t(names[i]));
+            c.setTextColor(on ? BG : TEXT);
+            c.setBackground(rounded(on ? TEXT : CARD, dp(22)));
+            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+            views.addView(c);
+        }
+        col.addView(views);
+        if (!matureView.isEmpty()) { matureTitles(matureView); return; }
+
+        int cols = across(6, 3, 150);
+        List<Iptv.Channel> hist = new ArrayList<>();
+        for (Iptv.Channel c : Iptv.history()) if (c.adult) hist.add(c);
+        channelRow(App.t(R.string.home_continue_watching), hist, cols, "history", 99, null);
+        List<Iptv.Channel> favs = new ArrayList<>();
+        for (Iptv.Channel c : Iptv.favorites()) if (c.adult) favs.add(c);
+        channelRow(App.t(R.string.home_favorites), favs, cols, "fav", 14, v -> openIptv("adultfav", "", App.t(R.string.home_group_mature), false));
+        // Adult Sites right after your own rows: yours first (newest first), then the sources'
+        List<Sites.Site> sites = new ArrayList<>(Sites.adultCustom());
+        for (Sites.Site s : Sites.adultSites()) {
+            boolean dup = false;
+            for (Sites.Site mine : sites) if (mine.url.equals(s.url) || Sites.hostOf(mine.url).equals(Sites.hostOf(s.url))) dup = true;
+            if (!dup) sites.add(s);
+        }
+        col.addView(heading(App.t(R.string.home_adult_sites), sites.isEmpty() ? "" : String.valueOf(sites.size())));
+        if (sites.isEmpty()) col.addView(note(App.t(R.string.home_mature_sites_none)));
+        int w = cardW, h = cardH;   // compact site cards (icon and name only), the + first in the same row
+        cardW = App.tv ? 158 : 122;
+        cardH = App.tv ? 48 : 46;
+        LinearLayout siteRowBox = row();
+        siteRowBox.addView(addAdultSiteCard());
+        boolean moreSites = sites.size() > Sites.ROW_MAX + 2;
+        for (Sites.Site s : moreSites ? sites.subList(0, Sites.ROW_MAX) : sites) {
+            View card = siteCard(s, true);
+            card.setMinimumWidth(dp(App.tv ? 158 : 122));   // the full site name shows: wider when the name needs it
+            card.getLayoutParams().width = -2;
+            siteRowBox.addView(card);
+        }
+        if (moreSites) siteRowBox.addView(allCard(Cats.ADULT, sites.size()));
+        cardW = w;
+        cardH = h;
+        List<Iptv.Channel> live = Iptv.list("adultlive", "");
+        Map<String, List<Iptv.Channel>> rows = Iptv.adultRows();
+        if (live.isEmpty() && rows.isEmpty()) col.addView(note(App.t(Iptv.loading ? R.string.home_loading_channels : R.string.home_mature_none)));
+        String liveName = App.t(R.string.home_adult_iptv);
+        channelRow(liveName, live, cols, "adult", 14, v -> openIptv("adultlive", "", liveName, false));
+        if (!rows.isEmpty()) col.addView(heading(App.t(R.string.home_adult_videos)));
+        int vodCols = across(4, 2, 260);   // video rows: fewer, wider tiles
+        for (Map.Entry<String, List<Iptv.Channel>> e : rows.entrySet()) {
+            String name = e.getKey().isEmpty() ? App.t(R.string.home_adult_others) : e.getKey();
+            channelRow(name, e.getValue(), vodCols, "vod", 14, v -> openIptv("adultrow", e.getKey(), name, false));
+        }
+    }
+
+    /** The 18+ tab's Movies or Series: the sites for them in one row, the mature studios, then the Erotic list as a grid. */
+    void matureTitles(String type) {
+        List<Sites.Site> sites = Sites.load().get(type.equals("movie") ? Cats.MOVIES : Cats.TV);
+        if (sites != null) {
+            cardW = App.tv ? 210 : 150;   // the slim site cards of the Movies and TV tabs
+            cardH = App.tv ? 62 : 54;
+            siteRow(type.equals("movie") ? Cats.MOVIES : Cats.TV, sites);
+            cardW = App.tv ? 220 : 156;
+            cardH = App.tv ? 92 : 62;
+        }
+        firstCard = null;   // the remote opens on the first poster, not on a site
+        brandRow(App.t(R.string.home_studios), "mature", null);
+        col.addView(heading("Erotic"));
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        col.addView(holder);
+        loadPage(type, Catalog.EROTIC + type, 0, holder, new Grid(holder, posterCols()), built);
+        focusFirst = App.tv && firstCard == null && !skipFocus;
+    }
+
     /** A row of channel tiles under its name and count. The All tile shows from `allFrom` channels up (0: always), when there is somewhere to go. */
     void channelRow(String title, List<Iptv.Channel> list, int cols, String kind, int allFrom, View.OnClickListener all) {
         if (list.isEmpty()) return;
@@ -1616,7 +1884,7 @@ public class Home extends Activity {
         if (all == null || list.size() <= allFrom) return;
         TextView more = text(App.t(R.string.home_all_count, list.size()), sp(14, 13), TEXT, true);
         more.setGravity(Gravity.CENTER);
-        more.setLayoutParams(cardParams(squareDp(cols), squareDp(cols)));
+        more.setLayoutParams(cardParams(squareDp(cols), kind.equals("vod") ? squareDp(cols) * 9 / 16 : squareDp(cols)));
         more.setBackground(rounded(CARD, dp(14)));
         focusable(more, dp(14));
         more.setOnClickListener(all);
@@ -1656,8 +1924,10 @@ public class Home extends Activity {
         adds.add(() -> col.addView(heading(App.t(R.string.home_categories))));
         int working = Iptv.working().size();
         if (working > 0) adds.add(() -> cats.add(groupCard(cats.cell, "\u2705", App.t(R.string.home_working_channels), working, "working", "")));
-        for (Map.Entry<String, List<Iptv.Channel>> e : byCat.entrySet())
+        for (Map.Entry<String, List<Iptv.Channel>> e : byCat.entrySet()) {
+            if (e.getKey().equals(Iptv.ADULT_NAME)) continue;   // Mature is not an IPTV category: it lives on the 18+ tab
             adds.add(() -> cats.add(groupCard(cats.cell, Iptv.emoji(e.getKey()), groupName(e.getKey()), e.getValue().size(), "cat", e.getKey())));
+        }
         inBatches(adds, 30, built);
     }
 
@@ -1742,10 +2012,23 @@ public class Home extends Activity {
         a.startActivity(new Intent(a, Home.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    /** The floating home button in an adult site or player: back to the app's home on the 18+ tab. */
+    static void goMature(Activity a) {
+        tab = MATURE;
+        a.startActivity(new Intent(a, Home.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("mature", true));
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (i.getBooleanExtra("mature", false)) tab = MATURE;
+    }
+
     View channelCard(Iptv.Channel c, int cols, String row) {
+        boolean vod = row.equals("vod");   // a video list's group row: wide tile, cover fills it (no margins)
         int px = dp(squareDp(cols));
-        View t = channelTile(c, null, px);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px, px);
+        View t = channelTile(c, null, px, vod);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px, vod ? px * 9 / 16 : px);
         lp.setMargins(0, 0, dp(gapDp), 0);
         t.setLayoutParams(lp);
         focusable(t, dp(14));
@@ -1768,6 +2051,14 @@ public class Home extends Activity {
 
     /** A square channel tile: logo (or its first letter) over the name and group. Reused by the channel grid. */
     View channelTile(Iptv.Channel c, View reuse, int size) {
+        return channelTile(c, reuse, size, false);
+    }
+
+    /**
+     * `vod`: a video tile (wide, made by the caller): the cover fills the whole tile edge to edge, no padding
+     * or letterbox margins, and the name sits on a dark fade at the bottom. Channels keep the square tile above.
+     */
+    View channelTile(Iptv.Channel c, View reuse, int size, boolean vod) {
         FrameLayout t, box;
         LinearLayout info;
         TextView letter, name, sub;
@@ -1780,10 +2071,16 @@ public class Home extends Activity {
             letter.setGravity(Gravity.CENTER);
             box.addView(letter, new FrameLayout.LayoutParams(-1, -1));
             logo = new ImageView(this);
-            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            logo.setPadding(dp(14), dp(12), dp(14), dp(4));
+            logo.setScaleType(vod ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+            if (!vod) logo.setPadding(dp(14), dp(12), dp(14), dp(4));
             box.addView(logo, new FrameLayout.LayoutParams(-1, -1));
-            t.addView(box, new FrameLayout.LayoutParams(-1, size * 11 / 20, Gravity.TOP));
+            if (vod) {
+                t.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                    @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(14)); }
+                });
+                t.setClipToOutline(true);   // the cover is cropped square inside the tile's rounded corners
+            }
+            t.addView(box, new FrameLayout.LayoutParams(-1, vod ? -1 : size * 11 / 20, Gravity.TOP));
             info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
             info.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1797,7 +2094,11 @@ public class Home extends Activity {
             sub.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(name);
             info.addView(sub);
-            t.addView(info, new FrameLayout.LayoutParams(-1, size * 9 / 20, Gravity.BOTTOM));
+            if (vod) {
+                info.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, 0xB3000000}));
+                info.setPadding(dp(10), dp(20), dp(10), dp(8));
+                t.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+            } else t.addView(info, new FrameLayout.LayoutParams(-1, size * 9 / 20, Gravity.BOTTOM));
         } else {
             t = (FrameLayout) reuse;
             box = (FrameLayout) t.getChildAt(0);
@@ -1806,18 +2107,23 @@ public class Home extends Activity {
             info = (LinearLayout) t.getChildAt(1);
             name = (TextView) info.getChildAt(0);
             sub = (TextView) info.getChildAt(1);
+            logo.setScaleType(vod ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+            logo.setPadding(vod ? 0 : dp(14), vod ? 0 : dp(12), vod ? 0 : dp(14), vod ? 0 : dp(4));
         }
-        box.setBackground(rounded(CARD_HI, dp(14)));   // logos sit on one quiet tone, not a colour per channel
+        box.setBackground(rounded(vod ? 0 : CARD_HI, dp(14)));   // logos sit on one quiet tone, not a colour per channel (a cover fills a video tile)
         letter.setText(c.name.substring(0, 1).toUpperCase(java.util.Locale.ROOT));
         letter.setVisibility(View.VISIBLE);
         logo.setImageDrawable(null);
         logo.setTag(null);
         if (c.logo.startsWith("http")) loadImage(logo, c.logo, letter, 200);
-        name.setText((Iptv.isFavorite(c) ? "\u2665 " : "") + c.name);
+        String top = c.name;
+        if (vod && top.startsWith("[")) { int end = top.indexOf(']'); if (end > 0) top = top.substring(end + 1).trim(); }   // the studio is the row's name here
+        name.setText((Iptv.isFavorite(c) ? "\u2665 " : "") + top);
+        name.setTextColor(vod ? Color.WHITE : TEXT);   // on the fade over a cover, or on the card tone
         List<String> cats = new ArrayList<>();
         for (String k : c.cats) cats.add(groupName(k));
         StringBuilder s = new StringBuilder(TextUtils.join(", ", cats));
-        if (c.adult && !c.source.isEmpty()) s = new StringBuilder(c.source);   // adult channels: which list they came from
+        if (c.adult) s = new StringBuilder(Iptv.adultLive(c) || Iptv.adultRow(c).isEmpty() ? c.source : Iptv.adultRow(c));   // adult: a video's kind or studio, a channel's list
         else if (c.cats[0].equals(Iptv.MINE) && !c.group.isEmpty()) s = new StringBuilder(groupName(c.group));   // your own playlists: their own group names
         else if (!c.country.isEmpty()) s.append("  \u00B7  ").append(c.country);
         sub.setText(s);
@@ -1984,7 +2290,7 @@ public class Home extends Activity {
         TextView sourcesValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_folder, App.t(R.string.sources_title), App.t(R.string.sources_settings_help), sourcesValue, v -> openSources()));
         int nSources = 0;
-        for (Sources.Source src : Sources.added()) if (!src.adult || App.prefs.getBoolean("adult", false)) nSources++;   // 18+ ones only count once they show
+        for (Sources.Source src : Sources.added()) if (!src.adult || Iptv.adultShown()) nSources++;   // 18+ ones only count once they show
         sourcesValue.setText(nSources == 0 ? App.t(R.string.home_none) : App.t(R.string.sources_count, nSources));
         sourcesValue.setTextColor(nSources == 0 ? ACCENT : GREEN);
         single(R.drawable.ic_home);
@@ -2085,18 +2391,8 @@ public class Home extends Activity {
             confirm(App.t(R.string.home_clear_mylist_title), App.t(R.string.home_clear_mylist_msg, listed), App.t(R.string.home_clear), () -> { App.prefs.edit().remove("mylist").apply(); rebuild(); toast(App.t(R.string.home_mylist_cleared)); })));
 
         section("IPTV", R.drawable.ic_live);
-        if (Iptv.adultAvailable()) {
-            TextView adultValue = new TextView(this);
-            // named like the category it shows; switching it on also adds the 18+ lists the sources offer, as one
-            secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_group_mature), App.t(R.string.home_adult_help), adultValue, v -> {
-                boolean on = !Iptv.adultOn();
-                App.prefs.edit().putBoolean("adult", on).apply();
-                if (on) Sources.addMature(() -> { if (!isFinishing()) rebuild(); });
-                rebuild();
-            }));
-            adultValue.setText(App.t(Iptv.adultOn() ? R.string.home_on : R.string.home_off));
-            adultValue.setTextColor(Iptv.adultOn() ? GREEN : MUTED);
-        }
+        // No Mature switch here any more: the 18+ tab is hidden (About version taps or a Menu hold show it)
+        secBox.addView(settingRow(R.drawable.ic_p_lock, App.t(R.string.home_group_mature), App.t(R.string.home_mature_hint), null, v -> toast(App.t(R.string.home_mature_hint))));
         secBox.addView(settingRow(R.drawable.ic_add, App.t(R.string.home_add_playlist_title), App.t(R.string.home_add_playlist_help), null, v -> addPlaylistDialog()));
         for (String url : Iptv.mine()) {
             int n = Iptv.parse(Iptv.read(Iptv.mineFile(url)), false).size();
@@ -2292,6 +2588,7 @@ public class Home extends Activity {
         secBox.addView(why);
         secBox.addView(settingRow(R.drawable.ic_heart, "Ko-fi", "ko-fi.com/champdev", null, v -> openLink("https://ko-fi.com/champdev")));
 
+        tapOnce = this::tapAbout;
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
         secBox.addView(settingRow(R.drawable.ic_language, App.t(R.string.home_about_site), "anantplay.github.io/android", null, v -> openLink("https://anantplay.github.io/android/")));
         secBox.addView(settingRow(R.drawable.ic_code, App.t(R.string.home_about_source), "github.com/AnantPlay/android", null, v -> openLink("https://github.com/AnantPlay/android")));
@@ -2299,6 +2596,8 @@ public class Home extends Activity {
         TextView about = text(App.t(App.tv ? R.string.home_about_tv : R.string.home_about_phone, ver), sp(12, 11), MUTED, false);
         about.setPadding(u(52, 50), dp(6), dp(14), dp(12));
         about.setVisibility(secOpen ? View.VISIBLE : View.GONE);
+        focusable(about, dp(8));   // 10 taps here turn the permanent 18+ switch on or off, like Android's developer options
+        about.setOnClickListener(v -> tapAbout());
         secBox.addView(about);
         secOpen = true;
         updateChips();
@@ -2574,7 +2873,15 @@ public class Home extends Activity {
         row.addView(ic, il);
         row.addView(text(title, sp(15, 14), TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         secBox.addView(row);
-        if (fixed) return;
+        if (fixed) {
+            if (tapOnce != null) {   // a fixed heading that counts taps (About, developer-options style)
+                Runnable tap = tapOnce;
+                tapOnce = null;
+                focusable(row, dp(12));
+                row.setOnClickListener(v -> tap.run());
+            }
+            return;
+        }
         row.addView(text(secOpen ? "\u2212" : "+", sp(20, 19), MUTED, false));
         row.setBackground(rounded(0, dp(14)));
         focusable(row, dp(14));
@@ -3027,6 +3334,7 @@ public class Home extends Activity {
                 items.add(App.t(R.string.home_open_mirror, Uri.parse(m).getHost()));
                 actions.add(() -> startActivity(WebActivity.open(this, s.name, m, m)));
             }
+            if (Sites.isAdultCustom(s.url)) { items.add(App.t(R.string.home_remove)); actions.add(() -> { Sites.removeAdultCustom(s.url); build(); }); }
             siteMenu(s, items, actions);
             new AlertDialog.Builder(this).setTitle(s.name)
                 .setItems(items.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
@@ -3077,9 +3385,10 @@ public class Home extends Activity {
     }
 
     View addCard() {
-        TextView card = text(App.t(R.string.home_add_site_card), sp(17, 15), TEXT, true);
+        TextView card = text("+", sp(28, 24), TEXT, true);
+        card.setContentDescription(App.t(R.string.home_add_site_card));
         card.setGravity(Gravity.CENTER);
-        card.setLayoutParams(cardParams(cardW, cardH));
+        card.setLayoutParams(cardParams(cardH, cardH));   // square, as tall as the site cards beside it
         card.setBackground(rounded(CARD_HI, dp(14)));
         focusable(card, dp(14));
         card.setOnClickListener(v -> addSiteDialog());
@@ -3126,6 +3435,28 @@ public class Home extends Activity {
             })
             .setNegativeButton(android.R.string.cancel, null)
             .show();
+    }
+
+    /** The + button in Adult Sites: a site typed here stays in that section, at its front (hold a site to remove it). */
+    View addAdultSiteCard() {
+        TextView card = text("+", sp(24, 20), TEXT, true);
+        card.setContentDescription(App.t(R.string.home_add_site_card));
+        card.setGravity(Gravity.CENTER);
+        card.setLayoutParams(cardParams(cardH, cardH));   // square, as tall as the compact site cards beside it
+        card.setBackground(rounded(CARD_HI, dp(14)));
+        focusable(card, dp(14));
+        card.setOnClickListener(v -> {
+            EditText in = WebActivity.field(this, "https://example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            new AlertDialog.Builder(this).setTitle(App.t(R.string.home_add_site)).setView(WebActivity.box(this, in))
+                .setPositiveButton(App.t(R.string.home_add), (d, w) -> {
+                    if (in.getText().toString().trim().isEmpty()) return;
+                    Sites.addAdultCustom(in.getText().toString());
+                    build();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+        });
+        return card;
     }
 
     LinearLayout.LayoutParams cardParams(int w, int h) {

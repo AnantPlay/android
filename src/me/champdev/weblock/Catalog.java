@@ -703,13 +703,8 @@ final class Catalog {
     static final String BRAND_PAGES = "https://raw.githubusercontent.com/AnantPlay/scraper/main/brands/";
     /** A list's `extra` for one of them: BRAND + "marvel/movie", a later page "...&skip=200". */
     static final String BRAND = "brand=";
-    /** The Erotic genre chip: the scraper's list of that name (the built-in catalog has no such genre), + "movie" or "series". Mature only. */
+    /** The 18+ tab's Erotic list: the scraper's list of that name (the built-in catalog has no such genre), + "movie" or "series". */
     static final String EROTIC = BRAND + "erotic/";
-
-    /** Settings, IPTV, Mature: also what shows the Erotic genre and the brand file's "mature" studios (a list older versions do not read). */
-    static boolean mature() {
-        return App.prefs.getBoolean("adult", false);
-    }
 
     /** One file of a brand's whole list; an empty page past its end; null when the first can't be had. */
     static List<Title> brandPage(String extra, boolean diskOnly) {

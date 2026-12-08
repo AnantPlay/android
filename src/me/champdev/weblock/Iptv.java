@@ -76,9 +76,14 @@ final class Iptv {
         return adultThere;
     }
 
+    /** Shown at all: turned on for good (10 taps on Settings, About, the version line) or just for this app open (a 10 second Menu hold). */
+    static boolean adultShown() {
+        return App.prefs.getBoolean("adult", false) || App.prefs.getBoolean("adultPerm", false);
+    }
+
     /** Off by default, even when the source list has adult playlists. */
     static boolean adultOn() {
-        return adultAvailable() && App.prefs.getBoolean("adult", false);
+        return adultAvailable() && adultShown();
     }
 
     /** Every channel on disk (empty until the first download finishes). Adult ones only when the setting allows. */
@@ -243,7 +248,12 @@ final class Iptv {
         return dead > 0 && hideDead() ? App.t(R.string.iptv_offline_hidden, dead) : "";
     }
 
-    /** Is the stream reachable: the playlist or first bytes come back and are not a web page. */
+    /** A channel that is a web page (a playlist line ending .html): opened in the browser, not handed to the player. */
+    static boolean page(Channel c) {
+        return c.url.replaceFirst("[?#].*", "").toLowerCase(Locale.ROOT).matches("https?://.+\\.html?");
+    }
+
+    /** Is the stream reachable: the playlist or first bytes come back and are not a web page (a page channel: the page answers). */
     static boolean probe(Channel c) {
         java.net.HttpURLConnection h = null;
         try {
@@ -257,6 +267,7 @@ final class Iptv {
             int code = h.getResponseCode();
             if (code >= 300 && code < 400) return true;   // a redirect to another protocol: the player follows it, a plain check can't
             if (code >= 400) return false;
+            if (page(c)) return true;
             byte[] b = new byte[512];
             int n;
             try (java.io.InputStream in = h.getInputStream()) { n = in.read(b); }
@@ -666,6 +677,52 @@ final class Iptv {
         return out;
     }
 
+    /** Groups of the adult lists that are live channels; every other group holds videos. */
+    static final Set<String> ADULT_LIVE = new HashSet<>(java.util.Arrays.asList("", "MATURE", "ADULTO", "PRIVADO"));
+
+    static boolean adultLive(Channel c) {
+        return ADULT_LIVE.contains(c.group.trim().toUpperCase(Locale.ROOT));
+    }
+
+    /**
+     * A video's row on the 18+ tab, under one plain name: the lists mix languages ("SIN CENSURA" and "UNCENSORED" are one thing).
+     * Catch-all groups ("PORN") go by the studio the name starts with, "" when it names none (the Others row).
+     */
+    static String adultRow(Channel c) {
+        switch (c.group.trim().toUpperCase(Locale.ROOT)) {
+            case "SIN CENSURA": case "UNCENSORED": case "DESTRUCCION MOSAICO": return "Uncensored JAV";
+            case "CENSURA": case "CENSORED": return "JAV";
+            case "ASIATICO": return "Asian";
+            case "ANIME": return "Hentai";
+            case "LEAK": return "Leaked";
+            case "PORN": case "PELICULAS": case "COLLECTION": return studioOf(c.name);
+            default: return c.group.trim();
+        }
+    }
+
+    /** The 18+ tab's video rows, biggest first; rows under 10 videos join the Others row ("", last). */
+    static Map<String, List<Channel>> adultRows() {
+        Map<String, List<Channel>> by = new HashMap<>();
+        for (Channel c : adult()) if (!adultLive(c)) by.computeIfAbsent(adultRow(c), k -> new ArrayList<>()).add(c);
+        List<Channel> rest = by.containsKey("") ? by.remove("") : new ArrayList<>();
+        List<Map.Entry<String, List<Channel>>> rows = new ArrayList<>(by.entrySet());
+        rows.sort((x, y) -> Integer.compare(y.getValue().size(), x.getValue().size()));
+        Map<String, List<Channel>> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Channel>> e : rows) if (e.getValue().size() < 10) rest.addAll(e.getValue()); else out.put(e.getKey(), e.getValue());
+        if (!rest.isEmpty()) out.put("", rest);
+        return out;
+    }
+
+    /** The studio a video's name starts with ("[Brazzers] ...", "[5KPorn] ..."), "" when it names none. */
+    static String studioOf(String name) {
+        String n = name.trim();
+        if (n.startsWith("[")) {
+            int end = n.indexOf(']');
+            if (end > 1) return n.substring(1, end).trim();
+        }
+        return "";
+    }
+
     /** Adult channels grouped by the list they came from (in the order they were added), A to Z inside each. */
     static List<Channel> bySource(List<Channel> in) {
         List<String> order = new ArrayList<>();
@@ -769,8 +826,12 @@ final class Iptv {
         Map<String, String> hd = new java.util.HashMap<>();
         if (!c.ua.isEmpty()) hd.put("User-Agent", c.ua);
         if (!c.ref.isEmpty()) hd.put("Referer", c.ref);
+        if (page(c)) {   // a channel's web page (its stream link carries a token that runs out): the page plays it, AnantPlayer takes it over
+            ctx.startActivity(WebActivity.open(ctx, c.name, c.url, c.url).putExtra("play", true).putExtra("live", true));
+            return;
+        }
         if (!c.url.startsWith(Stalker.SCHEME)) {
-            ctx.startActivity(PlayerActivity.open(ctx, c.url, false, hd, new ArrayList<>(), c.name).putExtra("mime", mime(c.url)));
+            ctx.startActivity(PlayerActivity.open(ctx, c.url, false, hd, new ArrayList<>(), c.name).putExtra("mime", mime(c.url)).putExtra("adult", c.adult));
             return;
         }
         // A Stalker channel: the portal makes a link for this play (it carries a token that runs out)
@@ -782,7 +843,7 @@ final class Iptv {
                 if (link == null) { android.widget.Toast.makeText(ctx, App.t(R.string.stalker_no_link), android.widget.Toast.LENGTH_LONG).show(); return; }
                 // MAG portals mostly send MPEG-TS from a .php address, which mime() would take for HLS
                 String type = link.toLowerCase(Locale.ROOT).contains("m3u8") ? "application/x-mpegURL" : mime(link).contains("dash") ? mime(link) : "";
-                ctx.startActivity(PlayerActivity.open(ctx, link, false, hd, new ArrayList<>(), c.name).putExtra("mime", type).putExtra("channel", c.url));
+                ctx.startActivity(PlayerActivity.open(ctx, link, false, hd, new ArrayList<>(), c.name).putExtra("mime", type).putExtra("channel", c.url).putExtra("adult", c.adult));
             });
         });
     }
@@ -811,7 +872,11 @@ final class Iptv {
     /** The channels behind a card: type = fav | adult | all | cat | country. */
     static List<Channel> list(String type, String key) {
         switch (type) {
-            case "fav": return favorites();
+            case "fav": {   // the IPTV tab's Favorites: mature starred channels live on the 18+ tab only, not here
+                List<Channel> f = new ArrayList<>();
+                for (Channel c : favorites()) if (!c.adult) f.add(c);
+                return f;
+            }
             case "working": return working();
             case "mine": {   // key = one playlist's address, STREAMS = the single stream links, "" = all of yours
                 List<Channel> own = new ArrayList<>();
@@ -819,6 +884,22 @@ final class Iptv {
                 return own;
             }
             case "adult": return bySource(adult());
+            case "adultfav": {   // the starred mature channels (the 18+ tab's Favorites row)
+                List<Channel> f = new ArrayList<>();
+                for (Channel c : favorites()) if (c.adult) f.add(c);
+                return f;
+            }
+            case "adultlive": {   // the 18+ tab's live channels, every list together
+                List<Channel> s = new ArrayList<>();
+                for (Channel c : adult()) if (adultLive(c)) s.add(c);
+                List<Channel> out = bySource(s);
+                out.sort((x, y) -> Boolean.compare(!page(x), !page(y)));   // TV channels that play from their page first
+                return out;
+            }
+            case "adultrow": {   // key = one of the 18+ tab's video rows ("" = its Others row)
+                List<Channel> s = adultRows().get(key);
+                return s == null ? new ArrayList<>() : s;
+            }
             case "cat": case "country": {
                 List<Channel> g = groups(type).get(key);
                 if (g == null) return new ArrayList<>();

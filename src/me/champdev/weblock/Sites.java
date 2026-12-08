@@ -24,7 +24,7 @@ final class Sites {
         String name, url, tags = "", group = "";   // group = the section of its list it came from
         List<String> tagList = new ArrayList<>();
         final List<String> mirrors = new ArrayList<>();
-        boolean pick, index;
+        boolean pick, index, adult;
         private String key;
 
         /** Its host without the ending ("7movies" of 7movies.ws), read off the address once: Home asks for every site per card. */
@@ -271,7 +271,7 @@ final class Sites {
         loaded = new LinkedHashMap<>();
         langs = new LinkedHashMap<>();
         for (String c : Cats.ORDER) loaded.put(c, new ArrayList<>());
-        for (Sources.Source src : Sources.added(Sources.SITES)) parse(Sources.read(Sources.data(src)), loaded, langs);
+        for (Sources.Source src : Sources.added(Sources.SITES)) parse(Sources.read(Sources.data(src)), loaded, langs, src.adult);
         loaded.values().removeIf(List::isEmpty);
         langs.values().removeIf(List::isEmpty);
         loadedAt = now;
@@ -290,21 +290,21 @@ final class Sites {
     }
 
     /** One sites.json ({"rows": {"movies": [...], ...}, "languages": {"Spanish": [...]}}) merged in; an address already there keeps its place. */
-    static void parse(String json, Map<String, List<Site>> rows, Map<String, List<Site>> langs) {
+    static void parse(String json, Map<String, List<Site>> rows, Map<String, List<Site>> langs, boolean adultSource) {
         try {
             JSONObject o = new JSONObject(json);
             JSONObject r = o.optJSONObject("rows");
-            for (int i = 0; r != null && i < Cats.ORDER.length; i++) merge(r.optJSONArray(Cats.KEYS[i]), rows.get(Cats.ORDER[i]));
+            for (int i = 0; r != null && i < Cats.ORDER.length; i++) merge(r.optJSONArray(Cats.KEYS[i]), rows.get(Cats.ORDER[i]), adultSource || Cats.ORDER[i].equals(Cats.ADULT));
             JSONObject l = o.optJSONObject("languages");
             for (java.util.Iterator<String> it = l == null ? null : l.keys(); it != null && it.hasNext(); ) {
                 String lang = it.next();
                 if (!langs.containsKey(lang)) langs.put(lang, new ArrayList<>());
-                merge(l.optJSONArray(lang), langs.get(lang));
+                merge(l.optJSONArray(lang), langs.get(lang), false);
             }
         } catch (JSONException ignored) { }
     }
 
-    static void merge(JSONArray a, List<Site> into) {
+    static void merge(JSONArray a, List<Site> into, boolean adult) {
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             if (o == null) continue;
@@ -319,16 +319,36 @@ final class Sites {
             s.group = o.optString("group");
             s.pick = o.optBoolean("pick");
             s.index = o.optBoolean("index");
+            s.adult = adult || o.optBoolean("adult");
             into.add(s);
         }
     }
 
-    /** Every site we know (all rows and languages), once each, for search. */
-    static List<Site> all() {
+    /** Whether this address is an 18+ site (an adult-marked site, or one typed in on the 18+ tab), by address or host. */
+    static boolean adultSite(String url) {
+        if (url == null || url.isEmpty()) return false;
+        if (isAdultCustom(url)) return true;
+        String host = hostOf(url);
+        for (Site s : adultCustom()) if (hostOf(s.url).equals(host)) return true;
+        for (Site s : adultSites()) if (s.url.equals(url) || hostOf(s.url).equals(host)) return true;
+        return false;
+    }
+
+    /** The 18+ sites: a sites source's own adult row, plus any site it marks adult, once each (the 18+ tab shows them when Mature is on). */
+    static List<Site> adultSites() {
         List<Site> out = new ArrayList<>();
-        for (List<Site> list : load().values()) for (Site s : list) if (!has(out, s.url)) out.add(s);
-        for (List<Site> list : languages().values()) for (Site s : list) if (!has(out, s.url)) out.add(s);
+        for (List<Site> list : load().values()) for (Site s : list) if (s.adult && !has(out, s.url)) out.add(s);
+        return out;
+    }
+
+    /** Every site we know (all rows and languages), once each, for search. 18+ sites stay out while Mature is off. */
+    static List<Site> all() {
+        boolean adult = Iptv.adultShown();
+        List<Site> out = new ArrayList<>();
+        for (List<Site> list : load().values()) for (Site s : list) if ((!s.adult || adult) && !has(out, s.url)) out.add(s);
+        for (List<Site> list : languages().values()) for (Site s : list) if ((!s.adult || adult) && !has(out, s.url)) out.add(s);
         for (Site s : favorites()) if (!has(out, s.url)) out.add(s);
+        if (adult) for (Site s : adultCustom()) if (!has(out, s.url)) out.add(s);   // your Adult Sites, while 18+ shows
         return out;
     }
 
@@ -373,6 +393,51 @@ final class Sites {
         App.prefs.edit().remove("favs").apply();
     }
 
+    // ---- sites typed in on the 18+ tab (Adult Sites): kept apart from Favorites, shown only there ----
+
+    static List<Site> adultCustom() {
+        List<Site> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(App.prefs.getString("adultSites", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                Site s = new Site();
+                s.name = a.getJSONObject(i).getString("name");
+                s.url = a.getJSONObject(i).getString("url");
+                s.tags = a.getJSONObject(i).optString("tags");
+                s.adult = true;
+                out.add(s);
+            }
+        } catch (JSONException ignored) { }
+        return out;
+    }
+
+    static boolean isAdultCustom(String url) {
+        for (Site s : adultCustom()) if (s.url.equals(url)) return true;
+        return false;
+    }
+
+    /** A site typed in on the 18+ tab; it lands in Adult Sites. */
+    static void addAdultCustom(String raw) {
+        Site s = new Site();
+        s.url = raw.trim().matches("(?i)https?://.*") ? raw.trim() : "https://" + raw.trim();
+        s.name = String.valueOf(Uri.parse(s.url).getHost()).replaceFirst("^www\\.", "");
+        if (isAdultCustom(s.url)) return;
+        try {
+            JSONArray a = new JSONArray(App.prefs.getString("adultSites", "[]")), front = new JSONArray();
+            front.put(new JSONObject().put("name", s.name).put("url", s.url).put("tags", s.tags));   // newest first in Adult Sites
+            for (int i = 0; i < a.length(); i++) front.put(a.get(i));
+            App.prefs.edit().putString("adultSites", front.toString()).apply();
+        } catch (JSONException ignored) { }
+    }
+
+    static void removeAdultCustom(String url) {
+        try {
+            JSONArray a = new JSONArray(App.prefs.getString("adultSites", "[]")), kept = new JSONArray();
+            for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).getString("url").equals(url)) kept.put(a.get(i));
+            App.prefs.edit().putString("adultSites", kept.toString()).apply();
+        } catch (JSONException ignored) { }
+    }
+
     static boolean isFavorite(String url) {
         for (Site s : favorites()) if (s.url.equals(url)) return true;
         return false;
@@ -387,7 +452,12 @@ final class Sites {
                 if (a.getJSONObject(i).getString("url").equals(site.url)) removed = true;
                 else kept.put(a.get(i));
             }
-            if (!removed) kept.put(new JSONObject().put("name", site.name).put("url", site.url).put("tags", site.tags));
+            if (!removed) {   // newest first in Favorites, next to the + button
+                JSONArray front = new JSONArray();
+                front.put(new JSONObject().put("name", site.name).put("url", site.url).put("tags", site.tags));
+                for (int i = 0; i < kept.length(); i++) front.put(kept.get(i));
+                kept = front;
+            }
             App.prefs.edit().putString("favs", kept.toString()).apply();
         } catch (JSONException ignored) { }
     }

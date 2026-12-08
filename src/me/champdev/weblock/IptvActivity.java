@@ -94,8 +94,9 @@ public class IptvActivity extends Home {
         filters.setOrientation(LinearLayout.VERTICAL);
         root.addView(filters, new LinearLayout.LayoutParams(-1, -2));
 
-        // Square tiles, 6 across on a TV and 3 on a phone
-        int cols = across(6, 3, 150), gap = dp(gapDp);
+        // Square tiles, 6 across on a TV and 3 on a phone; a video group gets fewer, wider tiles (covers fill them)
+        boolean vod = "adultrow".equals(type);
+        int cols = vod ? across(4, 2, 260) : across(6, 3, 150), gap = dp(gapDp);
         cell = (winW() - 2 * side - gap * (cols - 1)) / cols - 1;
         list = new GridView(this);
         list.setNumColumns(cols);
@@ -120,7 +121,7 @@ public class IptvActivity extends Home {
 
             @Override public long getItemId(int i) { return i; }
 
-            @Override public View getView(int i, View v, ViewGroup parent) { View t = channelTile(shown.get(i), v, cell); t.setLayoutParams(new AbsListView.LayoutParams(cell, cell)); return t; }
+            @Override public View getView(int i, View v, ViewGroup parent) { View t = channelTile(shown.get(i), v, cell, vod); t.setLayoutParams(new AbsListView.LayoutParams(cell, vod ? cell * 9 / 16 : cell)); return t; }
         };
         list.setAdapter(adapter);
         list.setOnItemClickListener((a, v, i, id) -> {

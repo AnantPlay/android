@@ -118,7 +118,6 @@
     <string name="home_clear_mylist_title">مسح قائمتي؟</string>
     <string name="home_clear_mylist_msg">يزيل كل العناوين التي حفظتها (%1$d).</string>
     <string name="home_mylist_cleared">تم مسح قائمتي</string>
-    <string name="home_adult_help">يعرض فئة «للبالغين» في تبويب IPTV ويضيف قوائم قنواتها من مصادرك. متوقف افتراضيًا.</string>
     <string name="home_native_player">AnantPlayer</string>
     <string name="home_native_player_help">الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer. متوقف: يبقى في مشغّل الموقع نفسه؛ وزر AnantPlayer في الصفحة ما زال ينقله.</string>
     <string name="home_light_pages">صفحات خفيفة</string>

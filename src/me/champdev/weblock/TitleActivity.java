@@ -20,6 +20,8 @@ public class TitleActivity extends Home {
     static final int PAGE = 100;   // episode rows added at a time as the page is scrolled
     int season = 1, shownEps = PAGE;
     boolean refocus = true;   // TV: land on Watch when the screen first appears, not after every season click
+    int focusKeys;   // key presses since the page opened: a press stops the Watch-focus retries below
+    View watchBtn;   // the current build's Watch button (the previous build's does not count as the user having moved)
 
     @Override boolean tabs() { return false; }
 
@@ -38,7 +40,9 @@ public class TitleActivity extends Home {
             // An animated title from the movie / TV catalog (or search, My list) that the anime databases know: show anime sites
             runOnUiThread(() -> {
                 if (t.series() && Catalog.seasons(t) > 0 && season > Catalog.seasons(t)) season = 1;
-                refocus = true;
+                View f = getCurrentFocus();
+                if (f != null && f != col && f != watchBtn && inside(f, col)) refocus = false;   // the user is already on a card here: this redraw must not yank them back to Watch
+                else { refocus = true; parkFocus(); }
                 build();
             });
         });
@@ -46,7 +50,15 @@ public class TitleActivity extends Home {
 
     @Override protected void onResume() {
         refocus = focusKey == null && focusPath == null;   // back from a site: the focus returns to the card it left (Home.restoreFocus), not to Watch
+        if (refocus) parkFocus();
         super.onResume();
+    }
+
+    /** Hold the (invisible) focus on the page while it is rebuilt, so the window's first focus assignment cannot land on the rail's Search button instead of Watch. */
+    void parkFocus() {
+        col.setFocusable(true);
+        col.setDefaultFocusHighlightEnabled(false);
+        col.requestFocus();
     }
 
     @Override void build() {
@@ -214,6 +226,7 @@ public class TitleActivity extends Home {
         list.setText(bare(App.t(mine ? R.string.title_in_list : R.string.title_add_list)));
         icon(list, mine ? R.drawable.ic_p_check : R.drawable.ic_add);
         list.setOnClickListener(v -> { toast(App.t(Catalog.toggleMine(t) ? R.string.title_added : R.string.title_removed)); rebuild(); });
+        watchBtn = watch;
         buttons.addView(watch);
         if (restart != null) buttons.addView(restart);
         buttons.addView(list);
@@ -264,7 +277,22 @@ public class TitleActivity extends Home {
         }
         if (t.series() && !t.episodes.isEmpty()) episodes();
         similarRows();
-        if (App.tv && refocus && !watch.requestFocus()) col.post(watch::requestFocus);
+        if (App.tv && refocus) {
+            final int atTouches = touches, atKeys = focusKeys;
+            final int[] tries = {0};
+            final Runnable[] tryWatch = new Runnable[1];
+            tryWatch[0] = () -> {
+                if (watchBtn != watch) return;   // a newer build of this page superseded this one
+                if (touches != atTouches || focusKeys != atKeys) return;   // the user has taken the remote: leave their place alone
+                View f = getCurrentFocus();
+                if (f == watch) { col.setFocusable(false); return; }
+                if (f != null && f != col && inside(f, col)) return;   // already on a card in the page
+                watch.requestFocus();
+                if (getCurrentFocus() == watch) { col.setFocusable(false); return; }
+                if (++tries[0] < 100) col.postDelayed(tryWatch[0], 100);   // the window can take seconds to attach on a slow box, and its first assignment (to the rail's Search) can land after any single request: keep taking it back until it sticks
+            };
+            col.post(tryWatch[0]);
+        }
         refocus = false;
     }
 
@@ -537,6 +565,7 @@ public class TitleActivity extends Home {
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) focusKeys++;
         if (moving == null) return super.dispatchKeyEvent(e);
         int k = e.getKeyCode();
         boolean grid = !t.series();   // a movie's sites are a grid: Up / Down move a whole row

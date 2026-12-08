@@ -52,6 +52,12 @@ final class Sniffer {
         if (handed.isEmpty()) fresh(); else switching();
     }
 
+    /** One dead stream (its signed address expired or was refused): forget just it, so the next one the page fetches is tried instead of this one again. */
+    void drop(String url) {
+        manifests.removeIf(h -> h.url.equals(url));
+        if (last != null && last.url.equals(url)) last = null;
+    }
+
     /** Forget what was seen and watch for the next stream (new page, or another server picked). */
     void fresh() {
         manifests.clear();

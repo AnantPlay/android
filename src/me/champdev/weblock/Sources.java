@@ -176,18 +176,6 @@ final class Sources {
         return out;
     }
 
-    /** Adds every Mature list of every added index that is not added yet, downloads them, then runs done on the main thread. */
-    static void addMature(Runnable done) {
-        List<Source> missing = new ArrayList<>();
-        for (String i : indexes()) for (Source s : mature(i)) if (!isAdded(s.url) && !contains(missing, s.url)) { add(s); missing.add(s); }
-        if (missing.isEmpty()) return;
-        Warp.whenSettled(() -> App.io.execute(() -> {
-            for (Source s : missing) fetch(s);
-            changed();
-            App.main.post(done);
-        }));
-    }
-
     // ---- files ----
 
     static File file(String url, String ext) {
@@ -236,19 +224,34 @@ final class Sources {
         fetch(url, indexFile(url), "index");
         List<Source> listed = listed(url);
         if (listed.isEmpty()) return false;
-        List<Source> all = added();
+        List<Source> all = added(), gone = new ArrayList<>();
+        boolean moved = follow(all, listed, url, gone);
+        for (Source s : gone) { data(s).delete(); if (!s.languages.isEmpty()) langData(s).delete(); }
+        save(all);
+        if (moved) changed();
+        return true;
+    }
+
+    /**
+     * The sources added from index `url` follow what it lists now: a list that moved or was renamed is updated, one it
+     * dropped (dead, or not what it said) is removed, and while any of its 18+ lists is added (one Mature entry in
+     * Settings) a new 18+ list joins them. `gone` gets the ones whose files are stale. True if anything changed.
+     */
+    static boolean follow(List<Source> all, List<Source> listed, String url, List<Source> gone) {
         boolean moved = false;
         for (int i = 0; i < all.size(); i++) {
             Source s = all.get(i), l = null;
             if (!s.index.equals(url)) continue;
             for (Source x : listed) if (x.id.equals(s.id)) l = x;
-            if (l == null || !l.url.equals(s.url) && contains(all, l.url)) continue;
-            if (!l.url.equals(s.url)) { data(s).delete(); moved = true; }
+            if (l == null) { gone.add(s); all.remove(i--); moved = true; continue; }
+            if (!l.url.equals(s.url) && contains(all, l.url)) continue;
+            if (!l.url.equals(s.url)) { gone.add(s); moved = true; }
             all.set(i, l);
         }
-        save(all);
-        if (moved) changed();
-        return true;
+        boolean mature = false;
+        for (Source s : all) mature |= s.adult && s.index.equals(url);
+        if (mature) for (Source l : listed) if (l.adult && l.known() && !contains(all, l.url)) { all.add(l); moved = true; }
+        return moved;
     }
 
     static boolean fetch(Source s) {

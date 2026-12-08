@@ -1,3 +1,10 @@
+// The common clickable-entry list every scan below works through (kept on window: blocks below are separate scopes, and a re-run must not redeclare it)
+if (!window.__fpEntry) window.__fpEntry = 'button,a,[role=button],[role=tab],[role=option],[role=menuitem],[role=menuitemradio],[role=radio],[role=combobox],li,summary';
+if (!window.__fpDeep) window.__fpDeep = (sel, root) => {
+  let out = [...(root || document).querySelectorAll(sel)];
+  for (const e of (root || document).querySelectorAll('*')) if (e.shadowRoot) out = out.concat(window.__fpDeep(sel, e.shadowRoot));
+  return out;
+};
 // Runs in every frame; frames pass messages to each other, so cross-origin embeds work too.
 //   pause   = stop the page's own players
 //   servers = list the page's server / source choices (buttons on screen, or the menu behind a "Servers" button)
@@ -117,6 +124,7 @@
   const label = e => (e.innerText || '').trim().replace(/\s+/g, ' ');
   const junk = /reorder|drag|close|cancel|dismiss|^back\b|search all|again|favou?rite|change (server|source)|^up to \d|^[x×✕]$/i;
   const onTok = /^(is[-_])?(active|selected|current|checked|playing|sel)$|[-_](active|selected|current)$/i;
+  const ENTRY = window.__fpEntry;
   const optSel = 'button,[role=option],[role=menuitem],[role=radio],li,a';
   // an entry has no entries inside it, and is never the app's own AnantPlayer button: every list scan goes through here
   // (#fp-native only: a site's own player may use fp- ids too)
@@ -153,7 +161,7 @@
   const named = /\b(servers?|sources?|mirrors?|providers?)\b/i;
   const meta = e => String(e.className && e.className.baseVal === undefined ? e.className : '') + ' ' + e.id + ' ' + [...e.attributes].filter(a => /^data-/.test(a.name)).map(a => a.name + a.value).join(' ');
   const onScreen = () => {
-    const all = [...document.querySelectorAll('button,a,li,span,div,[role=tab],[role=button],[role=option]')].filter(e => {
+    const all = [...document.querySelectorAll(ENTRY + ',span,div')].filter(e => {
       const t = label(e);
       // not a menu's own row that only says what it opens (a player's "Server" and "Provider" rows)
       if (t.length < 2 || t.length > 28 || /^(servers?|sources?|mirrors?|providers?|episodes?|seasons?)$/i.test(t) || settingRow.test(t)) return false;
@@ -251,6 +259,14 @@
   const audioWords = /^(sub(bed|s)?|dub(bed|s)?|raw|soft-?sub|hard-?sub|multi(-audio)?|original)$/i;
   const caps = root => [...root.querySelectorAll('*')].filter(e => e.children.length <= 1 && !e.closest('select,option') && (e.textContent || '').trim().length < 24 && capRe.test((e.textContent || '').trim()));
   const kindOf = hint => /audio|lang|dub/i.test(hint) ? 'a' : /server|source|mirror|provider/i.test(hint) ? 's' : /quality|resolution/i.test(hint) ? 'q' : '';
+  const inPlayer = sel => {
+    const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth - a.clientWidth)[0];
+    if (!v) return false;
+    const q = v.getBoundingClientRect();
+    for (let n = sel.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement)
+      if (n.contains(v)) { const r = n.getBoundingClientRect(); return r.width * r.height <= Math.max(q.width * q.height * 3, 1); }
+    return false;
+  };
   const selects = () => {
     const out = { s: [], a: [], q: [] };
     const all = [...document.querySelectorAll('select')].filter(x => x.options.length >= 2 && x.options.length <= 40);
@@ -262,16 +278,21 @@
       if (names.every(n => /^[\d\s.,\-–]+$/.test(n))) continue;
       // nor the seasons ("Season 1" .. "Season 5"), whatever caption sits near it
       if (names.every(n => /^(season|s)\s*\d+/i.test(n)) || /season/i.test(sel.getAttribute('aria-label') || sel.name || '')) continue;
-      let kind = kindOf([sel.getAttribute('aria-label'), sel.name, sel.id].join(' '));
+      let hint = [sel.getAttribute('aria-label'), sel.name, sel.id].join(' ');
+      let kind = kindOf(hint);
       const lab = !kind && sel.id && document.querySelector('label[for="' + CSS.escape(sel.id) + '"]');
-      if (lab) kind = kindOf(lab.textContent || '');
+      if (lab) { hint += ' ' + (lab.textContent || ''); kind = kindOf(lab.textContent || ''); }
       // captions in a row above the dropdowns (AUDIO, SERVER (6)): the n-th caption names the n-th dropdown
       for (let a = sel.parentElement, i = 0; !kind && a && i < 6; a = a.parentElement, i++) {
         const sels = [...a.querySelectorAll('select')].filter(x => x.options.length >= 2), cs = caps(a);
-        if (sels.length >= 2 && cs.length === sels.length) kind = kindOf((cs[sels.indexOf(sel)].textContent || '').trim());
-        else if (sels.length === 1 && cs.length && i < 3) kind = kindOf((cs.filter(c => c.compareDocumentPosition(sel) & 4).pop() || cs[0]).textContent || '');
+        if (sels.length >= 2 && cs.length === sels.length) { hint = (cs[sels.indexOf(sel)].textContent || '').trim(); kind = kindOf(hint); }
+        else if (sels.length === 1 && cs.length && i < 3) { hint = ((cs.filter(c => c.compareDocumentPosition(sel) & 4).pop() || cs[0]).textContent || '').trim(); kind = kindOf(hint); }
       }
       if (!kind && names.every(n => audioWords.test(n))) kind = 'a';
+      // a site's own language switcher is not the video's audio list: in the site's header/nav, or named only
+      // "language" outside the player, it changes the site's pages, not this stream's audio
+      if (!inPlayer(sel) && sel.closest('header,nav,[role=navigation]')) continue;
+      if (kind === 'a' && !inPlayer(sel) && !/audio|dub/i.test(hint) && /lang/i.test(hint)) continue;
       if (kind) out[kind] = out[kind].concat(names.map((n, i) => ({ label: n, on: sel.selectedIndex === i, sel, idx: i })));
     }
     return out;
@@ -282,7 +303,11 @@
   const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const visibleOptions = () => [...document.querySelectorAll('[role=option],[role=menuitem],[role=menuitemradio]')].filter(shown);
   const picked = e => e.getAttribute('aria-selected') === 'true' || e.getAttribute('aria-checked') === 'true' || e.getAttribute('data-state') === 'checked' || e.hasAttribute('data-selected') || /\b(selected|active|current)\b/i.test(String(e.className));
-  const comboBtn = kind => [...document.querySelectorAll('[role=combobox],button[aria-haspopup=listbox],button[aria-haspopup=menu],button[aria-haspopup=true]')].find(b => shown(b) && kindOf(b.getAttribute('aria-label') || '') === kind);
+  const comboBtn = kind => [...document.querySelectorAll('[role=combobox],button[aria-haspopup=listbox],button[aria-haspopup=menu],button[aria-haspopup=true]')].find(b => {
+    if (!shown(b) || kindOf(b.getAttribute('aria-label') || '') !== kind) return false;
+    // a "Language" combobox outside the player is the site's own switcher, not the video's audio list
+    return kind !== 'a' || /audio|dub/i.test(b.getAttribute('aria-label') || '') || playerish(b);
+  });
   const closeList = async b => {
     for (const t of [document.activeElement, document, document.body]) if (t) t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
     await wait(120);
@@ -308,7 +333,7 @@
 
   // 1e) Sub / Dub as buttons or tabs side by side (SUB | DUB)
   const audioToggles = () => {
-    const all = [...document.querySelectorAll('button,[role=tab],[role=radio],a,li')].filter(e => leaf(e) && shown(e) && audioWords.test(label(e).replace(/\s*\(.*\)$/, '')));
+    const all = [...document.querySelectorAll(ENTRY)].filter(e => leaf(e) && shown(e) && audioWords.test(label(e).replace(/\s*\(.*\)$/, '')));
     const g = new Map();
     for (const e of all) { const p = e.parentElement; if (!g.has(p)) g.set(p, []); g.get(p).push(e); }
     for (const v of g.values()) if (v.length >= 2) return v.map(e => ({ label: label(e), on: isOn(e) || e.getAttribute('aria-pressed') === 'true', el: e }));
@@ -333,7 +358,7 @@
     && !l.some(x => /^(home|movies|tv( shows)?|series|search|skip intro|watch options|log ?in|sign (in|up)|my list|discord|telegram)$/i.test(x.label));
 
   // 2) a button called Servers / Sources that opens a menu: open it, read the entries, close it again
-  const openers = () => [...document.querySelectorAll('button,[role=button],a')].filter(b => {
+  const openers = () => [...document.querySelectorAll(ENTRY)].filter(b => {
     const say = [b.getAttribute('aria-label'), b.title, label(b)].map(x => (x || '').trim());
     // "Servers", "Select Direct Server", or a pill that names the current one ("Server: Jett, 1080p. Change server")
     return say.some(t => /^(servers?|sources?|mirrors?|(change|select)( \w+)? (server|source))$/i.test(t)) || /^(server|source):/i.test(say[0])
@@ -376,7 +401,7 @@
   // 2c) languages a player draws only once its "Audio" / "Audio & Subtitles" button is pressed (vidrift): open, read, close with Escape
   //     (the entries stay in the page, so a pick presses them like any other)
   const viaAudio = async () => {
-    const op = [...document.querySelectorAll('button,[role=button]')].find(b => ([b.getAttribute('aria-label'), b.title, b.textContent].some(t => /^audio( (&|and) subtitles| languages?| tracks?)?$/i.test((t || '').trim()))
+    const op = [...document.querySelectorAll(ENTRY)].find(b => ([b.getAttribute('aria-label'), b.title, b.textContent].some(t => /^audio( (&|and) subtitles| languages?| tracks?)?$/i.test((t || '').trim()))
       || /^audio$/i.test(firstText(b))) && playerish(b));
     if (!op) return [];
     const before = shownSet();
@@ -389,7 +414,7 @@
     return a;
   };
   // 2b) Servers hide one level deeper: a Settings button opens a menu with a "Source" / "Server" row, which opens the list
-  const settingsBtns = () => [...document.querySelectorAll('button,[role=button]')].filter(b => /^(settings?|options?|more options|menu|playback settings|player settings)$/i.test((b.getAttribute('aria-label') || b.title || label(b)).trim()) && playerish(b));
+  const settingsBtns = () => [...document.querySelectorAll(ENTRY)].filter(b => /^(settings?|options?|more options|menu|playback settings|player settings)$/i.test((b.getAttribute('aria-label') || b.title || label(b)).trim()) && playerish(b));
   const ownText = e => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) { const t = n.textContent.trim(); if (t) return t; } return ''; };
   const sourceRow = added => added.find(e => e.matches(optSel) && (/^(servers?|sources?)$/i.test(firstText(e)) || /^(servers?|sources?)$/i.test(ownText(e)) || /^(servers?|sources?)\b/i.test(textOf(e)) || /^(server|source)\b/i.test(e.getAttribute('aria-label') || '')));
   // The site may already have the Settings menu open (some keep it open after a pick): then use it instead of clicking again
@@ -532,7 +557,7 @@
   const epNum = e => e.getAttribute('data-episode') || e.getAttribute('data-number') || e.getAttribute('data-ep');
   // A list that sits behind a button (a player's own Episodes menu, P-Stream): press "Episodes", and when the season shown is not
   // the one wanted, press the season's own button too (it opens the list of seasons)
-  const shownBtn = re => [...document.querySelectorAll('button,[role=button],a')].find(b => {
+  const shownBtn = re => [...document.querySelectorAll(ENTRY)].find(b => {
     const r = b.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && re.test((label(b) || b.getAttribute('aria-label') || b.title || '').trim());
   });
@@ -558,7 +583,7 @@
     const sels = [...document.querySelectorAll('select')].filter(x => [...x.options].some(o => seasonRe(s).test(o.text.trim())));
     const sel = sels.find(x => x.getClientRects().length && !x.closest('[hidden]')) || sels[0];
     // buttons, tabs, and the plain clickable boxes some sites draw (cheap text test first: this looks at every div)
-    const pills = [...document.querySelectorAll('button,a,li,[role=tab],[role=option],[role=button],[role=menuitem],div,span')].filter(x => {
+    const pills = [...document.querySelectorAll(ENTRY + ',div,span')].filter(x => {
       const t = x.textContent || '';
       return t.length < 40 && /\bs(eason)?\s*\d/i.test(t) && x.getClientRects().length && leaf(x) && !x.matches('[aria-haspopup],[role=combobox]')
         && label(x).length < 40 && saysSeason(x, s) && (x.matches('button,a,li,[role]') || (x.childElementCount <= 3 && getComputedStyle(x).cursor === 'pointer'));
@@ -577,7 +602,7 @@
   const episodeHit = n => {
     // its own text, or a piece of it: "E3 · 53 min" under the episode's name
     const pieces = x => [label(x), x.getAttribute('aria-label') || ''].concat([...x.querySelectorAll('*')].filter(c => !c.children.length).map(c => (c.textContent || '').trim()).filter(t => t && t.length < 40));
-    let all = [...document.querySelectorAll('a,button,li,article,[role=button],[role=option],[data-episode],[data-number],[data-ep]')].filter(x => {
+    let all = [...document.querySelectorAll(ENTRY + ',article,[data-episode],[data-number],[data-ep]')].filter(x => {
       if (x.matches('[data-season]') || x.closest('[aria-label=Seasons i],[aria-label="Choose season" i]') || (/\bseason\b/i.test(label(x)) && !/\bepisode\b|\bep?\s*\d/i.test(label(x)))) return false;
       const t = label(x) || x.getAttribute('aria-label');
       return epNum(x) !== null || (t && t.length < 400 && pieces(x).some(p => epAny.test(p)));
@@ -660,7 +685,7 @@
     try { if (window.jwplayer && jwplayer().getState && jwplayer().getState() !== 'playing') { jwplayer().play(); return true; } } catch (x) { }
     const area = e => { const r = e.getBoundingClientRect(); return r.width * r.height; };
     const onTop = e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 0 || y > innerHeight) return true; const t = document.elementFromPoint(x, y); return !t || e === t || e.contains(t) || t.contains(e); };
-    const b = [...document.querySelectorAll('button,[role=button],div,span,a')].filter(e => {
+    const b = [...document.querySelectorAll(ENTRY + ',div,span')].filter(e => {
       const r = e.getBoundingClientRect();
       if (r.width < 24 || r.height < 24 || r.bottom < 0 || r.top > innerHeight || !onTop(e)) return false;
       return /^play( video)?$/i.test((e.getAttribute('aria-label') || e.title || '').trim()) || playRe.test(String(e.className && e.className.baseVal === undefined ? e.className : ''));
@@ -668,7 +693,7 @@
     if (b) { click(b); return true; }
     // a title's page with its own Play / Watch now button (it leads to the player)
     const onWatch = window === top && /\/(watch|play|player)\b/i.test(location.pathname + location.hash);
-    const w = onWatch ? null : [...document.querySelectorAll('button,a,[role=button]')].filter(e => {
+    const w = onWatch ? null : [...document.querySelectorAll(ENTRY)].filter(e => {
       const r = e.getBoundingClientRect();
       return r.width >= 40 && r.height >= 24 && r.bottom > 0 && r.top < innerHeight * 1.5 && !e.matches('[role=tab]') && onTop(e)
         && /^(\u25B6\s*)?(play|play now|watch|watch now|watch movie|start watching|resume|continue( s\d+\s*:?\s*e\d+)?|from start)$/i.test(nameOf(e) || (e.innerText || '').trim());
@@ -818,7 +843,7 @@
     const go = [...document.querySelectorAll('button')].find(b => /^continue to \S+$/i.test((b.innerText || '').trim()) && visible(b));
     if (go) go.click();
     for (const d of dialogs()) {
-      const b = [...d.querySelectorAll('button,[role=button],a')].find(x => closeWord.test(((x.innerText || '').trim() || x.getAttribute('aria-label') || x.title || '').trim()) && !/discord|telegram|reddit/i.test(x.href || ''));
+      const b = [...d.querySelectorAll(window.__fpEntry)].find(x => closeWord.test(((x.innerText || '').trim() || x.getAttribute('aria-label') || x.title || '').trim()) && !/discord|telegram|reddit/i.test(x.href || ''));
       if (b) { b.click(); continue; }
       const box = d.closest('[role=dialog],[aria-modal=true],dialog') || d;
       // nothing to press: hide it, with the dimmed layer behind it, and let the page scroll again (hidden, not removed: a React page
@@ -900,4 +925,95 @@
     }
   });
   watch();
+})();
+
+// 18+ sites only: confirm the age gate and cookie box, skip the site's ads, start its video, go on to the next one
+(() => {
+  if (window.__fpPlay) return;
+  window.__fpPlay = 1;
+  try { if (!(window.AnantPlay && AnantPlay.adultSite && AnantPlay.adultSite())) return; } catch (e) { return; }
+  const cls = e => { const c = e.className; return String((c && c.baseVal !== undefined ? c.baseVal : c) || ''); };
+  const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05; };
+  const deep = window.__fpDeep;
+  const allow = () => { try { if (window.__apAllowPlay) window.__apAllowPlay(); } catch (e) { } };
+  const adSince = new Map();
+  const press = el => {
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'])
+      el.dispatchEvent(new (t[0] === 'p' ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window }));
+    if (el.click) el.click();
+  };
+  const age = () => {
+    const cands = deep(window.__fpEntry).filter(e => {
+      if (!shown(e)) return false;
+      const t = (((e.innerText || e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '')).trim().toLowerCase().replace(/\s+/g, ' '));
+      if (!t || t.length > 80 || !/\b18\b/.test(t)) return false;
+      if (/under 18|below 18|not 18|minor|exit|leave/.test(t)) return false;
+      return /^(i am|i'm|im|ich bin|je suis|soy|ho|tenho)\b[^.]{0,24}\b18\b/.test(t)
+        || (/\b18\s*(or older|and older|over|\+|years? old(er)?)\b/.test(t) && /\b(enter|access|continue|confirm|agree)\b/.test(t))
+        || /\b(enter|access)\b[^.]{0,30}\b18\b/.test(t);
+    });
+    const inGate = e => !!e.closest('[role=dialog],[aria-modal=true],dialog,[class*=modal i],[class*=age i],[id*=age i]');
+    cands.sort((a, b) => (inGate(a) ? 0 : 1) - (inGate(b) ? 0 : 1));
+    if (cands[0]) press(cands[0]);
+    return !!cands[0];
+  };
+  const cookie = () => {
+    const boxes = deep('[role=dialog],[role=region],[role=banner],dialog,div,section,aside').filter(e => {
+      if (!shown(e)) return false;
+      const t = (e.innerText || '');
+      return /cookies?/.test(t.toLowerCase()) && t.length < 1200;
+    }).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+    const box = boxes[0];
+    if (!box) return false;
+    const hit = deep(window.__fpEntry, box).find(e => {
+      if (!shown(e) || e === box) return false;
+      const t = (((e.innerText || e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '')).trim().toLowerCase().replace(/\s+/g, ' '));
+      if (/custom|manage|preference|setting|decline|reject|more/.test(t)) return false;
+      return /^(accept( all| cookies)?|allow( all| cookies)?|i agree|agree( to (all|cookies))?|got it!?|ok(ay)?|understood|i understand|continue|accept & continue|accept and continue)$/.test(t) || /\baccept all\b/.test(t);
+    });
+    if (hit) press(hit);
+    return !!hit;
+  };
+  const skip = () => {
+    for (const v of document.querySelectorAll('video')) {
+      const src = v.currentSrc || v.src || '';
+      if (!/adtng|vcmdiawe|pre_videos|etahub|adroll|doubleclick|googlesyndication|amazon-adsystem|\/ads?([/?]|$)/i.test(src)) { adSince.delete(v); continue; }
+      if (v.duration > 0 && v.currentTime < v.duration - 1) v.currentTime = v.duration - 0.5;
+      else if (v.readyState < 3 && !v.paused) {
+        if (!adSince.has(v)) adSince.set(v, Date.now());
+        else if (Date.now() - adSince.get(v) > 6000) { adSince.delete(v); v.removeAttribute('src'); v.querySelectorAll('source').forEach(s => s.removeAttribute('src')); v.load(); }
+      } else adSince.delete(v);
+    }
+    const hits = deep(window.__fpEntry + ',div,span').filter(e => {
+      if (e.disabled || e.getAttribute('aria-disabled') === 'true' || !shown(e)) return false;
+      const t = (((e.innerText || e.textContent || '') + ' ' + (e.getAttribute('aria-label') || '')).trim().toLowerCase().replace(/\d+/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim());
+      if (t.startsWith('skip to')) return false;
+      return /^skip (ad|ads|intro|this ad|this video)$/.test(t) || t === 'skip' || /skip/.test(cls(e).toLowerCase()) && /skip/.test(t);
+    });
+    if (!hits.length) return false;
+    hits.sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return ra.width * ra.height - rb.width * rb.height; });
+    hits[0].click(); return true;
+  };
+  const go = () => {
+    const vs = [...document.querySelectorAll('video')].filter(v => v.clientWidth >= 200 && v.clientHeight >= 100);
+    if (!vs.length) return;
+    const v = vs.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+    if (v.paused && !v.muted && v.readyState >= 2 && !v.ended) { allow(); v.play().catch(() => { }); return; }
+    if (v.paused && v.readyState < 2 && !v.ended) {
+      allow();
+      const r = v.getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) || v;
+      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup'])
+        el.dispatchEvent(new (t[0] === 'p' ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window }));
+      if (el.click) el.click(); else v.click();
+    }
+  };
+  let n = 0;
+  const t = setInterval(() => { try { age(); cookie(); skip(); go(); } catch (e) { } if (++n > 30) clearInterval(t); }, 1000);
+  document.addEventListener('play', () => { for (const d of [1000, 6000, 11000, 16000]) setTimeout(() => { try { age(); cookie(); skip(); go(); } catch (e) { } }, d); }, true);
+  document.addEventListener('ended', e => {
+    if (!(e.target instanceof HTMLVideoElement)) return;
+    const next = [...document.querySelectorAll(window.__fpEntry)].find(x => shown(x) && /^(▶\s*)?(next|next video|next episode|play next|autoplay next)$/i.test(((x.innerText || '') + ' ' + (x.getAttribute('aria-label') || '')).trim()));
+    if (next) next.click();
+  }, true);
 })();

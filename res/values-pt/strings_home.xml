@@ -118,7 +118,6 @@
     <string name="home_clear_mylist_title">Limpar Minha lista?</string>
     <string name="home_clear_mylist_msg">Remove todos os %1$d títulos que você salvou.</string>
     <string name="home_mylist_cleared">Minha lista limpa</string>
-    <string name="home_adult_help">Mostra a categoria Adulto na aba IPTV e adiciona as listas de canais dela das suas fontes. Desativado por padrão.</string>
     <string name="home_native_player">AnantPlayer</string>
     <string name="home_native_player_help">Um vídeo que começa num site passa para o AnantPlayer. Desligado: fica no player do próprio site; o botão AnantPlayer na página ainda o passa.</string>
     <string name="home_light_pages">Páginas leves</string>

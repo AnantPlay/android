@@ -100,6 +100,7 @@ public class PlayerActivity extends Activity {
     View panel;                 // the Episodes list, over the video
     boolean shelfOpen;          // the panel is the strip of cards along the bottom (the controls stay on with it)
     TextView skipBtn;           // Skip intro / Skip recap / Next episode, over the picture
+    ImageView adultHome;        // the floating home button in an adult stream: always on screen, top right
     TextView tip;               // the name of the button the remote is on (icons only otherwise)
     View tipFor;                // the button the label above is showing the name of
     final SpeechMeter meter = new SpeechMeter();   // how loud the dialogue is, every 0.1 s (subtitle auto-sync)
@@ -538,7 +539,7 @@ public class PlayerActivity extends Activity {
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button
-            ImageView house = circle(R.drawable.ic_p_home, 40, () -> Home.goHome(this));
+            ImageView house = circle(R.drawable.ic_p_home, 40, () -> { if (getIntent().getBooleanExtra("adult", false)) Home.goMature(this); else Home.goHome(this); });
             top.addView(house);
         }
         overlay.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -656,6 +657,15 @@ public class PlayerActivity extends Activity {
         skp.setMargins(0, 0, dp(24), dp(150));
         root.addView(skipBtn, skp);
 
+        if (getIntent().getBooleanExtra("adult", false)) {
+            adultHome = circle(R.drawable.ic_p_home, 40, () -> Home.goMature(this));
+            adultHome.setFocusable(true);
+            adultHome.setContentDescription(App.t(R.string.player_home));
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP | Gravity.END);
+            hp.setMargins(0, dp(14), dp(16), 0);
+            root.addView(adultHome, hp);
+        }
+
         // The debug overlay: monospace, a panel down the whole right edge, never takes a touch (the controls under it still work)
         debug = new TextView(this);
         debug.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -680,6 +690,7 @@ public class PlayerActivity extends Activity {
             cutTop = t;
             cutRight = r;
             debug.setPadding(dp(8), dp(10) + t, dp(8) + r, dp(10) + bt);   // clear of a camera cutout and the bottom edge
+            if (adultHome != null) ((FrameLayout.LayoutParams) adultHome.getLayoutParams()).setMargins(l, dp(14) + t, dp(16) + r, 0);
             int pad2 = dp(16);
             topBar.setPadding(dp(4) + l, dp(10) + t, pad2 + r, dp(26));
             bottomBar.setPadding(pad2 + l, dp(30), pad2 + r, dp(10) + bt);
@@ -1357,13 +1368,14 @@ public class PlayerActivity extends Activity {
 
             @Override public void onPlayerError(PlaybackException e) {
                 Log.w(TAG, "playback error", e);
-                boolean refused = false;   // only the stream's own page can play it: the server said no to this player (401, 403), or what came is not video
+                boolean refused = false, expired = false;   // only the stream's own page can play it: the server said no to this player (401, 403), or what came is not video; expired: its signed address died (410, minted for another network address or out of time)
                 int status = 0;            // the server's answer, for the message: 403 (a token ran out) and 451 (blocked where you are) need different fixes
                 // which request failed and how: the answer's status, its address and what was sent with it
                 for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                     if (c instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
                         androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException r = (androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) c;
                         refused |= r.responseCode == 401 || r.responseCode == 403;
+                        expired |= r.responseCode == 410;
                         status = r.responseCode;
                         Log.w(TAG, "FAILED " + r.responseCode + " " + r.dataSpec.uri + " sent " + r.dataSpec.httpRequestHeaders.keySet() + " + " + getIntent().getStringExtra("headers")
                             + " answer " + r.headerFields.get("content-type") + " server " + r.headerFields.get("server"));
@@ -1375,7 +1387,7 @@ public class PlayerActivity extends Activity {
                 // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
                 Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, status > 0 ? "HTTP " + status : e.getErrorCodeName()),
                     Toast.LENGTH_LONG).show();
-                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0));
+                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0).putExtra("expired", expired && readyAt == 0));
                 finish();
             }
         });
