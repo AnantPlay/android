@@ -1229,8 +1229,8 @@ public class Home extends Activity {
         for (Catalog.Title t : list.subList(0, Math.min(14, list.size()))) row.addView(posterCard(t, posterW()));
         if (moreTab < 0) return;
         row.addView(moreCard(v -> {
-            if (extra.isEmpty() || extra.startsWith("genre=")) genres.put(moreTab, extra.replaceFirst("^genre=", ""));
-            else if (extra.startsWith("local=")) genres.put(moreTab, Catalog.LANG + Catalog.languages(extra.substring(6))[0]);
+            if (extra.isEmpty() || extra.startsWith("genre=")) { langs.put(moreTab, ""); genres.put(moreTab, extra.replaceFirst("^genre=", "")); }
+            else if (extra.startsWith("local=")) { langs.put(moreTab, Catalog.languages(extra.substring(6))[0]); genres.remove(moreTab); }
             selectTab(moreTab);
         }));
     }
@@ -1272,11 +1272,18 @@ public class Home extends Activity {
         firstCard = null;   // the remote opens on the first poster, not on a site or a language chip (focusContent)
         if (category.equals(Cats.ANIME)) titleRow(App.t(R.string.home_new_anime), "", "series", Catalog.NEW_ANIME, -1);
         if (genres.getOrDefault(tab, "").startsWith(Catalog.EROTIC) && !Catalog.mature()) genres.remove(tab);   // Mature was switched off
-        String genre = fixedGenre.isEmpty() ? genres.getOrDefault(tab, firstList()) : fixedGenre;
+        // Two picks, used together: a language (or All) and a genre (All by default). A language with a genre is that language's
+        // list with only that genre's titles kept (every source's titles say their genres); the Erotic list knows no languages
+        String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
+        boolean both = fixedGenre.isEmpty() && !lang.isEmpty() && !picked.isEmpty() && !picked.startsWith(Catalog.EROTIC);
+        String genre = !fixedGenre.isEmpty() ? fixedGenre : lang.isEmpty() || picked.startsWith(Catalog.EROTIC) ? picked : Catalog.LANG + lang;
+        only = both ? picked : "";
+        scanned = kept = 0;
         if (fixedGenre.isEmpty()) platformRow(type);
+        if (fixedGenre.isEmpty() && type.equals("movie")) brandRow(App.t(R.string.home_studios), "studios", null);   // as on Home
         // The chips say which list this is; only the Anime tab has one fixed list, under its own heading
         col.addView(fixedGenre.isEmpty() ? genreChips(type) : heading(App.t(R.string.home_popular_animation)));
-        if (genre.startsWith(Catalog.LANG)) languageRows(type, genre.substring(Catalog.LANG.length()));
+        if (genre.startsWith(Catalog.LANG) && !both) languageRows(type, genre.substring(Catalog.LANG.length()));
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         col.addView(holder);
@@ -1291,32 +1298,67 @@ public class Home extends Activity {
         col.addView(heading(App.t(R.string.home_all), language));
     }
 
-    /** What Movies and TV open on: the viewer's own first language when their country has lists, else New. */
-    static String firstList() {
-        String[] langs = Catalog.languages(App.region());
-        return langs.length > 0 && !localDown ? Catalog.LANG + langs[0] : Catalog.NEW;
+    /** The language Movies and TV open on: the viewer's own first one when their country has lists, else none ("" = All). */
+    static String firstLang() {
+        String[] own = Catalog.languages(App.region());
+        return own.length > 0 && !localDown ? own[0] : "";
+    }
+
+    String pickedLang() {
+        return langs.getOrDefault(tab, firstLang());
+    }
+
+    static final Map<Integer, String> langs = new HashMap<>();   // tab > its language chip ("" = All); the genre chip is in `genres`
+    String only = "";   // the genre kept out of a language's list, "" = all of it
+    int scanned, kept;  // pages of that list looked through for it, and titles of it found
+    static final int SCAN_PAGES = 30;   // ponytail: a genre is picked out of a language's 600 most popular titles here; the scraper could build language x genre lists if that runs short
+
+    /** Is the title of this genre? The chip's name, or the name another source gives the same genre ("Action & Adventure", "Science Fiction"). */
+    static boolean ofGenre(Catalog.Title t, String genre) {
+        String g = t.genres.toLowerCase(java.util.Locale.ROOT), want = genre.toLowerCase(java.util.Locale.ROOT);
+        return g.contains(want) || want.equals("sci-fi") && g.contains("science fiction");
     }
 
     static boolean localDown;   // the language lists could not be reached: open on New until the app restarts
 
+    /** Two rows of chips, used together: the languages (All first), and under them the genres (All first; New when no language is picked). */
     View genreChips(String type) {
+        String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
+        if (picked.startsWith(Catalog.EROTIC)) lang = "";
+        List<String> first = new ArrayList<>(), second = new ArrayList<>();
+        String[] own = Catalog.languages(App.region());
+        if (own.length > 0) first.add("");
+        for (String l : own) first.add(l);
+        second.add("");
+        if (lang.isEmpty()) second.add(Catalog.NEW);   // a language's page has its own New row
+        second.addAll(java.util.Arrays.asList(Catalog.GENRES));   // Cinemeta's own keys, as they are
+        if (Catalog.mature()) second.add(Catalog.EROTIC + type);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setClipChildren(false);
+        rows.setClipToPadding(false);
+        if (!first.isEmpty()) rows.addView(chipRow(first, lang, true, u(12, 6), u(2, 2)));
+        rows.addView(chipRow(second, picked, false, first.isEmpty() ? u(12, 6) : u(6, 4), u(6, 4)));
+        return rows;
+    }
+
+    /** One row of chips. `language`: the row of languages (a pick there keeps the genre), else the row of genres. */
+    View chipRow(List<String> all, String now, boolean language, int top, int bottom) {
         LinearLayout chips = new LinearLayout(this);
         chips.setClipChildren(false);
-        String now = genres.getOrDefault(tab, firstList());
-        // The viewer's own languages first, then New, Popular and the genres (Cinemeta's own keys, as they are)
-        List<String> all = new ArrayList<>();
-        for (String l : Catalog.languages(App.region())) all.add(Catalog.LANG + l);
-        all.add(Catalog.NEW);
-        all.add("");
-        all.addAll(java.util.Arrays.asList(Catalog.GENRES));
-        if (Catalog.mature()) all.add(Catalog.EROTIC + type);
         for (String g : all) {
-            TextView c = chip(v -> { genres.put(tab, g); focusGenre = g; build(); });
-            c.setText(g.isEmpty() ? App.t(R.string.home_popular) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g.startsWith(Catalog.LANG) ? g.substring(Catalog.LANG.length()) : g.startsWith(Catalog.EROTIC) ? "Erotic" : g);
+            String key = (language ? "l:" : "g:") + g;   // which chip the remote returns to after the screen is drawn again
+            TextView c = chip(v -> {
+                if (language) { langs.put(tab, g); if (genres.getOrDefault(tab, "").startsWith(Catalog.EROTIC) || genres.getOrDefault(tab, "").equals(Catalog.NEW)) genres.remove(tab); }
+                else { genres.put(tab, g); if (g.startsWith(Catalog.EROTIC)) langs.put(tab, ""); }
+                focusGenre = key;
+                build();
+            });
+            c.setText(g.isEmpty() ? App.t(R.string.home_all) : g.equals(Catalog.NEW) ? App.t(R.string.home_new) : g.startsWith(Catalog.EROTIC) ? "Erotic" : g);
             c.setTextColor(g.equals(now) ? BG : TEXT);
             c.setBackground(rounded(g.equals(now) ? TEXT : CARD, dp(22)));
             focusable(c, dp(22));
-            if (App.tv && g.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
+            if (App.tv && key.equals(focusGenre)) { focusGenre = null; c.post(c::requestFocus); }
             chips.addView(c);
         }
         HorizontalScrollView sc = new HorizontalScrollView(this);
@@ -1326,7 +1368,7 @@ public class Home extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(-slack, 0, -slack, 0);
         sc.setLayoutParams(lp);
-        sc.setPadding(slack, u(12, 6), slack, u(6, 4));
+        sc.setPadding(slack, top, slack, bottom);
         sc.addView(chips);
         return sc;
     }
@@ -1344,8 +1386,8 @@ public class Home extends Activity {
             runOnUiThread(() -> {
                 if (id != built) return;
                 grid.remove(loading);
-                if (list == null && genre.startsWith(Catalog.LANG) && !genres.containsKey(tab) && !localDown) {
-                    localDown = true;   // the default list is down: New instead of an error on the tab's first screen
+                if (list == null && genre.startsWith(Catalog.LANG) && !langs.containsKey(tab) && !localDown) {
+                    localDown = true;   // the default list is down: every language's list instead of an error on the tab's first screen
                     build();
                     return;
                 }
@@ -1367,11 +1409,16 @@ public class Home extends Activity {
         boolean anime = genre.equals(Catalog.POPULAR_ANIME);
         @SuppressWarnings("unchecked") java.util.Set<String> seen = holder.getTag() instanceof java.util.Set ? (java.util.Set<String>) holder.getTag() : new java.util.HashSet<>();
         holder.setTag(seen);
-        for (Catalog.Title t : list) if (seen.add(t.id)) { grid.add(posterCard(t, grid.cell)); stepCards++; }
+        for (Catalog.Title t : list) if (seen.add(t.id) && (only.isEmpty() || ofGenre(t, only))) { grid.add(posterCard(t, grid.cell)); stepCards++; kept++; }
         if (firstCard != null) focusContent(firstCard);
         // The setup's lists page by what it served (its pages can lose a title without an IMDb id here) and end with an empty page
         int served = list instanceof Aio.Page ? ((Aio.Page) list).served : -1;
-        if (served == 0 || served < 0 && (list.isEmpty() || (!anime && list.size() < 20) || genre.startsWith(Catalog.PLATFORM)) || genre.equals(Catalog.NEW)) return;   // New and a built-in platform are one list
+        boolean end = served == 0 || served < 0 && (list.isEmpty() || (!anime && list.size() < 20) || genre.startsWith(Catalog.PLATFORM)) || genre.equals(Catalog.NEW);   // New and a built-in platform are one list
+        if (!only.isEmpty() && ++scanned >= SCAN_PAGES) end = true;   // far enough down the language's list
+        if (end) {
+            if (!only.isEmpty() && kept == 0) holder.addView(text(App.t(R.string.home_nothing_here), sp(15, 13), MUTED, false));   // none of that genre there
+            return;
+        }
         // No "Load more" button: pressing it removed the card the remote was on, so the focus went back to the tabs
         Runnable next = () -> loadPage(type, genre, skip + (served > 0 ? served : anime ? 20 : list.size()), holder, grid, id);
         if (stepCards < STEP_CARDS) { next.run(); return; }   // a source with pages of 20: several at once, the grid is compact
