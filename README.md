@@ -27,16 +27,39 @@
 
 ## What it does
 
-- Plays the stream a site starts in a hardware-accelerated player, with the site's servers, qualities, episodes and languages (Sub / Dub on anime) as player buttons
-- Works with a TV remote and with touch; blocks ads and pop-ups
-- Resumes where you stopped on any site, skips intros, finds subtitles in any language
+**Watch**
+- Opens the sites you add, finds the video a page starts and plays it in **AnantPlayer**, a hardware-accelerated player. Prefer the site's own player? Turn AnantPlayer off in Settings or from the player
+- The site's servers, qualities, episodes and languages (Sub / Dub on anime) become player buttons; Previous / Next episode, skip intro, speed, zoom, volume and dialog boost, picture in picture
+- Resumes where you stopped, on any site; Continue watching opens the title with Resume and Restart
+
+**Find**
+- Home, Movies, TV, Anime and Sports tabs: new and popular titles in your country's languages, streaming services, studios and a kids section; only titles that are already out
+- Language and genre chips that work together; one search for titles, channels and sites, by typing or by voice
+- Title pages with ratings, cast, age rating, trailer and similar titles; pick the site to watch on, your most used first
+- Live sports: what is on now and what is coming up
+- Favorites and My list
+
+**Subtitles, downloads, cast**
+- Subtitles in any language: the stream's own, search across several sources, your own addon, automatic sync to the speech, size / color / position
 - Downloads movies and episodes (HLS and DASH) as seekable MP4 files
 - Casts from the phone to a TV (AnantPlay, Chromecast or DLNA); the phone becomes the remote
-- IPTV from playlists, Xtream Codes or Stalker portals you add
-- Optional in-app Cloudflare WARP, no VPN permission, no root
-- Ships with no sites or channels: you add sources in *Settings, Sources*. No account, no analytics
 
-Everything else is in the [user guide](https://anantplay.github.io/android/guide.html).
+**IPTV**
+- Playlists, single streams, Xtream Codes and Stalker portals you add; categories, countries, language chips, pins and favorites
+- Offline channels are checked and hidden; an optional Mature category, off by default
+
+**Sites and network**
+- Works with a TV remote (focus or pointer) and with touch
+- Blocks ads, pop-ups and redirects; **Light pages** skips GIFs, background clips and page animation so sites open faster on weak TVs
+- Optional in-app Cloudflare WARP for blocked sites: no VPN permission, no root
+
+**Yours**
+- Ships with no sites or channels: you add sources in *Settings, Sources*, or your own site or index
+- Sync with Simkl, PunchPlay, MyAnimeList and AniList; your own AIOMetadata setup for titles and lists
+- In English, Hindi, Spanish, Portuguese, German, Arabic and Indonesian. No account, no analytics. Updates itself
+- Also for [Mac](https://github.com/AnantPlay/mac/releases/latest) and [Windows](https://github.com/AnantPlay/windows/releases/latest)
+
+How each of these works is in the [user guide](https://anantplay.github.io/android/guide.html).
 
 ## Install
 
