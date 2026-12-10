@@ -119,7 +119,7 @@
     <string name="home_clear_mylist_msg">Entfernt alle %1$d Titel, die du gespeichert hast.</string>
     <string name="home_mylist_cleared">Meine Liste geleert</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">Ein Video, das auf einer Seite startet, wechselt in den AnantPlayer. Aus: Es bleibt im Player der Seite; der AnantPlayer-Knopf auf der Seite wechselt trotzdem.</string>
+    <string name="home_native_player_help">Ein Video, das auf einer Seite startet, wechselt in den AnantPlayer, und die App sucht den Titel auf der Seite und drückt für dich auf Abspielen. Aus: Die Seite läuft für sich wie im Browser: kein AnantPlayer-Knopf, nichts wird für dich gedrückt.</string>
     <string name="home_light_pages">Leichte Seiten</string>
     <string name="home_light_pages_help">Seiten öffnen schneller: animierte GIFs werden übersprungen, Hintergrund- und Vorschauvideos nicht geladen, Bewegungseffekte enden sofort und riesige Filmbilder kommen kleiner. Ausschalten, wenn eine Seite falsch aussieht.</string>
     <string name="home_none">Keine</string>

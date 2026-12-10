@@ -487,6 +487,7 @@ final class Catalog {
         if (full == null) full = extra;   // Cinemeta down, or it doesn't know the title
         else if (extra != null) merge(full, extra);
         if (full == null) return;
+        if (t.name.isEmpty()) t.name = full.name;   // opened by its id alone (an anantplay://title link)
         t.overview = full.overview;
         t.runtime = full.runtime;
         t.background = full.background;

@@ -75,6 +75,7 @@
     <string name="title_added">Adicionado à Minha lista</string>
     <string name="title_removed">Removido da Minha lista</string>
     <string name="title_watch_heading">"Assistir em  ·  toque em um site para abrir “%1$s”"</string>
+    <string name="title_sites_direct">"Melhores"</string>
     <string name="title_cast">Elenco</string>
     <string name="title_director">Direção</string>
     <string name="title_writer">Roteiro</string>

@@ -133,6 +133,7 @@ public class Home extends Activity {
         }
         if (tabs() && state == null) tab = 0;
         if (getIntent().getBooleanExtra("mature", false)) tab = MATURE;   // the adult home buttons land here (a recreated Home would otherwise start on Home)
+        if (state == null && getClass() == Home.class) openLink(getIntent().getData());
         setContentView(withNav(sv));
         Warp.listeners.add(warpChanged);
 
@@ -1236,7 +1237,7 @@ public class Home extends Activity {
         if (extra.startsWith(Aio.ROW)) { posterRow(row, head, list, "movie", extra); return; }   // 15 and a More that opens all of the setup's list as a grid
         if (extra.startsWith("rank=")) {   // a language's New or Popular: 15 and a More that opens all of it as a grid
             String[] r = extra.substring(5).split(":", 2);
-            posterRow(row, App.t(r[0].equals("new") ? R.string.home_new : R.string.home_popular) + "  " + r[1], list);
+            posterRow(row, App.t(r[0].equals("new") ? R.string.home_new : R.string.home_popular) + (r[1].equals("All") ? "" : "  " + r[1]), list);
             View top = row.getChildAt(0);
             if (App.tv && top != null && autoFocus != null && getCurrentFocus() == autoFocus && above(top, autoFocus)) { top.requestFocus(); autoFocus = top; }
             return;
@@ -1254,7 +1255,7 @@ public class Home extends Activity {
         row.addView(moreCard(v -> {
             if (extra.isEmpty() || extra.startsWith("genre=")) { langs.put(moreTab, ""); genres.put(moreTab, extra.replaceFirst("^genre=", "")); }
             else if (extra.startsWith("local=")) { langs.put(moreTab, Catalog.languages(extra.substring(6))[0]); genres.remove(moreTab); }
-            selectTab(moreTab);
+            if (moreTab == tab) build(); else selectTab(moreTab);   // the All page's New row: its own tab, drawn again with the New chip
         }));
     }
 
@@ -1306,6 +1307,7 @@ public class Home extends Activity {
         // The chips say which list this is; only the Anime tab has one fixed list, under its own heading
         col.addView(fixedGenre.isEmpty() ? genreChips(type) : heading(App.t(R.string.home_popular_animation)));
         if (genre.startsWith(Catalog.LANG) && !both) languageRows(type, genre.substring(Catalog.LANG.length()));
+        else if (fixedGenre.isEmpty() && genre.isEmpty()) allRows(type);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         col.addView(holder);
@@ -1318,6 +1320,13 @@ public class Home extends Activity {
         titleRow(App.t(R.string.home_new), language, type, "rank=new:" + language, -1);
         titleRow(App.t(R.string.home_popular), language, type, "rank=popular:" + language, -1);
         col.addView(heading(App.t(R.string.home_all), language));
+    }
+
+    /** Under All and All: New and Popular rows as a language's page has (Popular: the scraper's 100 most voted of every language), then All. */
+    void allRows(String type) {
+        titleRow(App.t(R.string.home_new), "", type, "genre=" + Catalog.NEW, tab);
+        titleRow(App.t(R.string.home_popular), "", type, "rank=popular:All", -1);   // left out while the scraper's file is not there
+        col.addView(heading(App.t(R.string.home_all)));
     }
 
     /** The language Movies and TV open on: the viewer's own first one when their country has lists, else none ("" = All). */
@@ -1581,6 +1590,8 @@ public class Home extends Activity {
         return false;
     }
 
+    static boolean iptvRefreshTried;   // the IPTV tab fetched the lists itself once this app open (pull down and Settings still can)
+
     void iptvTab() {
         if (!channelsReady()) return;
         LinearLayout h = new LinearLayout(this);
@@ -1604,10 +1615,15 @@ public class Home extends Activity {
         col.addView(h);
         if (all.isEmpty() && Iptv.mine().isEmpty()) sourcesNote(Sources.PLAYLIST);
         if (all.isEmpty()) {
-            if (!Iptv.loading) Warp.whenSettled(() -> App.io.execute(() -> {
-                boolean ok = Iptv.refresh();
-                runOnUiThread(() -> { if (ok && tab == 5) build(); });
-            }));
+            // No channels: fetch the lists once per app open, then draw the tab again. Not on every drawing: refresh() also says yes when
+            // no list is added (or every channel is hidden), and the tab then refreshed and redrew itself forever (issue #46)
+            if (!Iptv.loading && !iptvRefreshTried) {
+                iptvRefreshTried = true;
+                Warp.whenSettled(() -> App.io.execute(() -> {
+                    boolean ok = Iptv.refresh();
+                    runOnUiThread(() -> { if (ok && tab == 5) build(); });
+                }));
+            }
             return;
         }
         int cols = across(6, 3, 150);
@@ -2033,6 +2049,48 @@ public class Home extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         if (i.getBooleanExtra("mature", false)) tab = MATURE;
+        if (getClass() == Home.class && openLink(i.getData())) { refreshNav(); build(); }   // the rail too: a link may have shown the 18+ tab
+    }
+
+    static final String[] LINK_TABS = {"home", "movies", "tv", "sports", "anime", "iptv", "mature", "settings"};   // by tab
+
+    /**
+     * anantplay:// links, from adb, launchers and other apps (not web pages: the filter is not BROWSABLE). A tab, with its chips:
+     * anantplay://movies?lang=Hindi&genre=Action (lang=All for All). A page, opened over Home: anantplay://title/movie/tt1375666
+     * (?name=, ?anime=1), anantplay://search?q=batman, anantplay://sites/Movies or anantplay://sites?language=Hindi,
+     * anantplay://platform/<id>?kind=series, anantplay://sources, anantplay://downloads. anantplay://mature shows the 18+ tab (as About taps
+     * do) and opens it. True when it picked a tab (the caller draws it).
+     */
+    boolean openLink(Uri u) {
+        if (u == null || !"anantplay".equalsIgnoreCase(u.getScheme()) || u.getHost() == null) return false;
+        String host = u.getHost().toLowerCase(java.util.Locale.ROOT), lang = u.getQueryParameter("lang"), genre = u.getQueryParameter("genre");
+        List<String> path = u.getPathSegments();
+        int t = java.util.Arrays.asList(LINK_TABS).indexOf(host);
+        if (t >= 0) {
+            if (lang != null) langs.put(t, lang.equalsIgnoreCase("all") ? "" : lang);
+            if (genre != null) genres.put(t, genre.equalsIgnoreCase("all") ? "" : genre);
+            if (t == MATURE) App.prefs.edit().putBoolean("adult", true).apply();
+            tab = t;
+            return true;
+        }
+        Intent i = null;
+        switch (host) {
+            case "title":
+                if (path.size() >= 2) i = new Intent(this, TitleActivity.class).putExtra("type", path.get(0)).putExtra("id", path.get(1))
+                    .putExtra("name", u.getQueryParameter("name")).putExtra("anime", "1".equals(u.getQueryParameter("anime")));
+                break;
+            case "search": i = new Intent(this, SearchActivity.class).putExtra("q", u.getQueryParameter("q")); break;
+            case "sites":
+                String language = u.getQueryParameter("language");
+                for (String c : Cats.ORDER) if (!path.isEmpty() && c.equalsIgnoreCase(path.get(0))) i = new Intent(this, CategoryActivity.class).putExtra("category", c);
+                if (language != null) i = new Intent(this, CategoryActivity.class).putExtra("language", language);
+                break;
+            case "platform": if (!path.isEmpty()) i = new Intent(this, PlatformActivity.class).putExtra("platform", path.get(0)).putExtra("kind", u.getQueryParameter("kind")); break;
+            case "sources": i = new Intent(this, SourcesActivity.class); break;
+            case "downloads": i = new Intent(this, DownloadsActivity.class); break;
+        }
+        if (i != null) startActivity(i);
+        return false;
     }
 
     View channelCard(Iptv.Channel c, int cols, String row) {
@@ -3324,18 +3382,24 @@ public class Home extends Activity {
         tile.addView(icon, new FrameLayout.LayoutParams(-1, -1));
         loadImage(icon, "https://www.google.com/s2/favicons?domain=" + host + "&sz=64", letter);
         top.addView(tile, new LinearLayout.LayoutParams(u(26, 22), u(26, 22)));
-        TextView name = text(s.name, sp(17, 15), TEXT, true);
+        String domain = Sites.hostOf(s.url);   // the full address (7movies.mn), not the list's name: mirrors and moves tell apart
+        TextView name = text(domain, sp(17, 15), TEXT, true);
+        android.text.SpannableStringBuilder label = new android.text.SpannableStringBuilder();
         if (markFavorite && Sites.isFavorite(s.url)) {
-            android.text.SpannableString star = new android.text.SpannableString("\u2665  " + s.name);
-            star.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 0, 1, 0);
-            name.setText(star);
+            label.append("\u2665  ");
+            label.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), 0, 1, 0);
         }
-        name.setSingleLine();
+        label.append(domain);
+        if (!s.mirrors.isEmpty()) label.append(" *");   // the site has mirrors (its list's "2", "3" links): held OK lists them
+        name.setText(label);
+        name.setMaxLines(1);   // not setSingleLine: a single-line TextView scrolls sideways and never shrinks its text
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setPadding(u(10, 8), 0, 0, 0);
-        top.addView(name);
+        // a long address shrinks to fit (down to 11sp) before it is cut, so its ending shows
+        name.setAutoSizeTextTypeUniformWithConfiguration(11, (int) sp(17, 15), 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(top);
-        TextView tags = text(s.tags.isEmpty() ? host : s.tags, sp(12, 11), MUTED, false);
+        TextView tags = text(!s.tags.isEmpty() ? s.tags : s.name.equalsIgnoreCase(domain) ? "" : s.name, sp(12, 11), MUTED, false);
         tags.setSingleLine();
         tags.setEllipsize(TextUtils.TruncateAt.END);
         tags.setPadding(0, u(6, 2), 0, 0);
@@ -3356,7 +3420,7 @@ public class Home extends Activity {
             actions.add(() -> { Sites.toggleFavorite(s); build(); });
             for (String m : s.mirrors) {
                 items.add(App.t(R.string.home_open_mirror, Uri.parse(m).getHost()));
-                actions.add(() -> startActivity(WebActivity.open(this, s.name, m, m)));
+                actions.add(() -> openMirror(s, m));
             }
             if (Sites.isAdultCustom(s.url)) { items.add(App.t(R.string.home_remove)); actions.add(() -> { Sites.removeAdultCustom(s.url); build(); }); }
             siteMenu(s, items, actions);
@@ -3370,6 +3434,11 @@ public class Home extends Activity {
 
     /** More entries for a site's hold menu (the title page adds Move). */
     void siteMenu(Sites.Site s, List<String> items, List<Runnable> actions) { }
+
+    /** A mirror from a site's menu (the "2", "3" links of its list): its front page here; a title's page opens the title there. */
+    void openMirror(Sites.Site s, String mirror) {
+        startActivity(WebActivity.open(this, s.name, mirror, mirror));
+    }
 
     /** What tapping a site card does; the title page overrides it to search for the title there. */
     void openSite(Sites.Site s) {

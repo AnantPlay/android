@@ -119,7 +119,7 @@
     <string name="home_clear_mylist_msg">يزيل كل العناوين التي حفظتها (%1$d).</string>
     <string name="home_mylist_cleared">تم مسح قائمتي</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer. متوقف: يبقى في مشغّل الموقع نفسه؛ وزر AnantPlayer في الصفحة ما زال ينقله.</string>
+    <string name="home_native_player_help">الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer، ويبحث التطبيق عن العنوان في الموقع ويضغط تشغيل نيابةً عنك. متوقف: يعمل الموقع وحده كما في المتصفح: لا زر AnantPlayer، ولا يُضغط شيء نيابةً عنك.</string>
     <string name="home_light_pages">صفحات خفيفة</string>
     <string name="home_light_pages_help">تفتح المواقع أسرع: تُتخطّى صور GIF المتحركة، ولا تُنزَّل مقاطع الخلفية والمعاينة، وتنتهي تأثيرات الحركة فورًا، وتأتي صور الأفلام الضخمة بحجم أصغر. أوقفه إن بدا موقع غير سليم.</string>
     <string name="home_none">لا شيء</string>

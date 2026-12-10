@@ -75,6 +75,7 @@
     <string name="title_added">मेरी लिस्ट में जोड़ा गया</string>
     <string name="title_removed">मेरी लिस्ट से हटाया गया</string>
     <string name="title_watch_heading">"यहाँ देखें  ·  “%1$s” खोलने के लिए कोई साइट टैप करें"</string>
+    <string name="title_sites_direct">"सबसे अच्छी"</string>
     <string name="title_cast">कलाकार</string>
     <string name="title_director">निर्देशक</string>
     <string name="title_writer">लेखक</string>

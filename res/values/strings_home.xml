@@ -137,7 +137,7 @@
     <string name="home_adult_videos">Videos</string>
     <string name="home_mature_sites_none">Adult sites will appear here.</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">A video that starts on a site moves to AnantPlayer. Off: it stays in the site\'s own player; the AnantPlayer button on the page still moves one.</string>
+    <string name="home_native_player_help">A video that starts on a site moves to AnantPlayer, and the app finds the title on the site and presses Play for you. Off: the site works on its own, as in a browser: no AnantPlayer button, nothing pressed for you.</string>
     <string name="home_light_pages">Light pages</string>
     <string name="home_light_pages_help">Sites open faster: animated GIFs are skipped, background and preview videos are not downloaded, motion effects end at once, and huge movie pictures come smaller. Turn it off if a site looks wrong.</string>
     <string name="home_none">None</string>

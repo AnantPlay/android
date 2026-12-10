@@ -119,7 +119,7 @@
     <string name="home_clear_mylist_msg">आपके सेव किए सभी %1$d टाइटल हट जाएंगे।</string>
     <string name="home_mylist_cleared">मेरी लिस्ट खाली हो गई</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">साइट पर शुरू होने वाला वीडियो AnantPlayer में चला जाता है। बंद: वह साइट के अपने प्लेयर में ही चलता है; पेज पर AnantPlayer बटन से फिर भी भेज सकते हैं।</string>
+    <string name="home_native_player_help">साइट पर शुरू होने वाला वीडियो AnantPlayer में चला जाता है, और ऐप साइट पर टाइटल ढूंढकर आपके लिए Play दबाता है। बंद: साइट ब्राउज़र की तरह अपने-आप चलती है: न AnantPlayer बटन, न आपके लिए कुछ दबाया जाता है।</string>
     <string name="home_light_pages">हल्के पेज</string>
     <string name="home_light_pages_help">साइटें जल्दी खुलती हैं: एनिमेटेड GIF छोड़ दिए जाते हैं, बैकग्राउंड और प्रीव्यू वीडियो डाउनलोड नहीं होते, मोशन इफ़ेक्ट तुरंत खत्म होते हैं और बहुत बड़ी फ़िल्म तस्वीरें छोटी आती हैं। कोई साइट गलत दिखे तो बंद करें।</string>
     <string name="home_none">कोई नहीं</string>

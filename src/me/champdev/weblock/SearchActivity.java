@@ -73,6 +73,8 @@ public class SearchActivity extends Home {
         focusable(box, dp(14));
         android.view.View.OnFocusChangeListener ring = box.getOnFocusChangeListener();   // focusable's ring, plus the recent searches
         box.setOnFocusChangeListener((v, has) -> { ring.onFocusChange(v, has); if (has) showRecent(); });
+        String asked = getIntent().getStringExtra("q");   // anantplay://search?q=...: searched at once, once (the page is drawn again later)
+        if (asked != null) { getIntent().removeExtra("q"); query = asked; box.post(this::searchNow); }
         box.setText(query);
         box.setSelection(query.length());
         box.addTextChangedListener(new TextWatcher() {

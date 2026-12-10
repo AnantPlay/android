@@ -94,7 +94,7 @@ public class PlayerActivity extends Activity {
     LinearLayout chipRow, centerRow;
     final List<LinearLayout> chips = new ArrayList<>();
     LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
-    boolean qualityInMore, downloadInMore;   // phone: the row is narrow, so these two (picked now and then) are in More
+    boolean downloadInMore;   // phone: the row is narrow, so Download (picked now and then) is in More; Quality stays in the row
     boolean audioFromPage;   // the language button lists the page's languages (Sub / Dub, English / Hindi), not the stream's audio tracks
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
     View panel;                 // the Episodes list, over the video
@@ -1090,9 +1090,7 @@ public class PlayerActivity extends Activity {
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(full ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
         show(chipRotate, !App.tv || PC_CAN_FULL, App.t(!full ? R.string.player_full_screen : App.mac ? R.string.player_exit_full_screen : R.string.player_portrait));
         show(chipHome, App.tv && !App.mac && getIntent().getBooleanExtra("adult", false), App.t(R.string.player_home));
-        qualityInMore = !App.tv && chipQuality.getVisibility() == View.VISIBLE;
         downloadInMore = !App.tv && chipDownload.getVisibility() == View.VISIBLE;
-        if (qualityInMore) chipQuality.setVisibility(View.GONE);
         if (downloadInMore) chipDownload.setVisibility(View.GONE);
         fitChips();
     }
@@ -2045,7 +2043,6 @@ public class PlayerActivity extends Activity {
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         List<Integer> icons = new ArrayList<>();
-        if (qualityInMore) { labels.add(String.valueOf(chipQuality.getContentDescription())); acts.add(this::pickQuality); icons.add(R.drawable.ic_p_quality); }
         if (downloadInMore) { labels.add(App.t(R.string.player_download)); acts.add(this::confirmDownload); icons.add(R.drawable.ic_download); }
         icons.add(R.drawable.ic_p_volume);
         labels.add(App.t(R.string.player_sound_boost_now, boostLabel(boost), voice == 0 ? App.t(R.string.player_off) : String.valueOf(voice)));

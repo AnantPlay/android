@@ -75,6 +75,7 @@
     <string name="title_added">Ditambahkan ke Daftar saya</string>
     <string name="title_removed">Dihapus dari Daftar saya</string>
     <string name="title_watch_heading">"Tonton di  ·  ketuk situs untuk membuka “%1$s”"</string>
+    <string name="title_sites_direct">"Terbaik"</string>
     <string name="title_cast">Pemeran</string>
     <string name="title_director">Sutradara</string>
     <string name="title_writer">Penulis</string>

@@ -119,7 +119,7 @@
     <string name="home_clear_mylist_msg">Menghapus semua %1$d judul yang kamu simpan.</string>
     <string name="home_mylist_cleared">Daftar saya dikosongkan</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">Video yang mulai di situs pindah ke AnantPlayer. Nonaktif: tetap di pemutar situs itu; tombol AnantPlayer di halaman masih bisa memindahkannya.</string>
+    <string name="home_native_player_help">Video yang mulai di situs pindah ke AnantPlayer, dan aplikasi mencari judulnya di situs lalu menekan Putar untuk Anda. Nonaktif: situs berjalan sendiri seperti di browser: tanpa tombol AnantPlayer, tidak ada yang ditekan untuk Anda.</string>
     <string name="home_light_pages">Halaman ringan</string>
     <string name="home_light_pages_help">Situs terbuka lebih cepat: GIF animasi dilewati, video latar dan pratinjau tidak diunduh, efek gerak langsung selesai, dan gambar film yang sangat besar dimuat lebih kecil. Matikan jika situs terlihat salah.</string>
     <string name="home_none">Tidak ada</string>

@@ -119,7 +119,7 @@
     <string name="home_clear_mylist_msg">Quita los %1$d títulos que guardaste.</string>
     <string name="home_mylist_cleared">Se vació Mi lista</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">Un video que empieza en un sitio pasa a AnantPlayer. Desactivado: se queda en el reproductor del sitio; el botón AnantPlayer de la página aún lo pasa.</string>
+    <string name="home_native_player_help">Un video que empieza en un sitio pasa a AnantPlayer, y la app busca el título en el sitio y pulsa Reproducir por ti. Desactivado: el sitio funciona solo, como en un navegador: sin botón AnantPlayer, nada se pulsa por ti.</string>
     <string name="home_light_pages">Páginas ligeras</string>
     <string name="home_light_pages_help">Los sitios abren más rápido: se omiten los GIF animados, no se descargan los videos de fondo ni de vista previa, los efectos de movimiento terminan al instante y las imágenes enormes de películas llegan más pequeñas. Desactívalo si un sitio se ve mal.</string>
     <string name="home_none">Ninguna</string>

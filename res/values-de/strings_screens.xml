@@ -75,6 +75,7 @@
     <string name="title_added">Zu Meiner Liste hinzugefügt</string>
     <string name="title_removed">Aus Meiner Liste entfernt</string>
     <string name="title_watch_heading">"Ansehen auf  ·  tippe auf eine Seite, um „%1$s“ zu öffnen"</string>
+    <string name="title_sites_direct">"Beste"</string>
     <string name="title_cast">Besetzung</string>
     <string name="title_director">Regie</string>
     <string name="title_writer">Drehbuch</string>

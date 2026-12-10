@@ -252,28 +252,40 @@ public class TitleActivity extends Home {
         scroller.setLayoutParams(slp);
         scroller.setPadding(slack, 0, slack, 0);
         buttons.setClipChildren(false);
+        buttons.setClipToPadding(false);   // its top padding made it clip to its own edges: the focused (grown) Watch lost its left side
         scroller.addView(buttons);
         col.addView(scroller);
         if (firstCard == null) firstCard = watch;
 
-        if (!t.people.isEmpty()) castRow();   // above the sites: a movie's sites are a grid that ends the page
+        if (!t.people.isEmpty()) castRow();   // above the sites, a grid
 
         // The sites that carry this kind of title: tap one and its own search box is filled in with the title
         List<Sites.Site> sites = options();
         if (sites.isEmpty()) sourcesNote(Sources.SITES);
         if (!sites.isEmpty()) {
-            // one row that scrolls sideways, so the episodes below are a short move away
             // Just "Watch on": the old line also spelled out "tap a site to open <title>", which ran long and wrapped
             col.addView(heading(App.t(R.string.title_watch_heading, "").split("\u00B7")[0].trim()));
-            if (t.series()) {   // a series keeps the sites to one sideways row: its episodes come right after
-                LinearLayout row = row();
-                for (Sites.Site s : sites) row.addView(siteCard(s, true));
-            } else {
-                // A movie: nothing follows the sites, so they are a grid (5 across on a TV, 2 on a phone)
-                Grid grid = new Grid(col);
-                for (Sites.Site s : sites) grid.add(s);
-                cardW = App.tv ? 220 : 156;
+            // chips by kind (the sites that open this title, then each section of the list), over a grid of the picked one's sites
+            siteChips = siteChips(sites);
+            if (!siteChips.containsKey(siteChip)) { siteChip = siteChips.keySet().iterator().next(); shownSites = 0; }
+            LinearLayout chips = row(col);
+            for (String k : siteChips.keySet()) {
+                TextView c = chip(v -> pickSiteChip(k, chips));
+                c.setTag("c" + k);
+                String chipText = k.isEmpty() ? App.t(R.string.title_sites_direct) : chipName(k), n = String.valueOf(siteChips.get(k).size());
+                android.text.SpannableString label = new android.text.SpannableString(chipText + "  " + n);   // the count quieter, smaller
+                label.setSpan(new android.text.style.RelativeSizeSpan(0.8f), chipText.length(), label.length(), 0);
+                c.setText(label);
+                chips.addView(c);
             }
+            styleChips(chips);
+            View on = chips.findViewWithTag("c" + siteChip);   // a chip picked far along the row stays in sight when the page is drawn again
+            chips.post(() -> ((android.widget.HorizontalScrollView) chips.getParent()).scrollTo(Math.max(0, on.getLeft() - slack), 0));
+            sitesBox = new LinearLayout(this);   // the grid's own box: a chip or More redraws only it, and its rows stay above the episodes
+            sitesBox.setOrientation(LinearLayout.VERTICAL);
+            col.addView(sitesBox);
+            col.setClipChildren(false);
+            drawSites();
         }
         if (t.series() && !t.episodes.isEmpty()) episodes();
         similarRows();
@@ -485,6 +497,112 @@ public class TitleActivity extends Home {
 
     List<Sites.Site> sitesNow;
 
+    static final int SITES_SHOWN = 10;   // drawing all 200 sites at once lagged: ten, then More adds ten
+    int shownSites;   // how many of the picked chip's sites the grid shows, kept while this page is open
+    String siteChip;   // the picked chip: "" = the sites that open this title, else a section of the list ("Multi-Server")
+    java.util.Map<String, List<Sites.Site>> siteChips;
+    LinearLayout sitesBox;
+
+    /**
+     * The chips over the sites: those that open this title's own page (and your favourites), ranked as the page ranks them,
+     * then one per section of the list with the rest, in the list's order. Each site shows under one chip only.
+     */
+    java.util.Map<String, List<Sites.Site>> siteChips(List<Sites.Site> sites) {
+        java.util.Map<String, List<Sites.Site>> out = new java.util.LinkedHashMap<>();
+        String[] kinds = kinds();
+        java.util.Set<String> favs = new java.util.HashSet<>();   // read once: isFavorite parses the saved list on every call
+        for (Sites.Site f : Sites.favorites()) favs.add(f.url);
+        for (Sites.Site s : sites) if (favs.contains(s.url) || support(s.url, kinds) > 0) out.computeIfAbsent("", k -> new ArrayList<>()).add(s);
+        List<Sites.Site> row = Sites.load().get(t.anime ? Cats.ANIME : t.series() ? Cats.TV : Cats.MOVIES);
+        for (Sites.Site s : row == null || row.isEmpty() ? sites : row) if (!s.group.isEmpty()) out.putIfAbsent(s.group, new ArrayList<>());
+        java.util.Set<Sites.Site> best = new java.util.HashSet<>(out.getOrDefault("", new ArrayList<>()));
+        for (Sites.Site s : sites) if (!s.group.isEmpty() && out.containsKey(s.group) && !best.contains(s)) out.get(s.group).add(s);   // each site under one chip
+        out.values().removeIf(List::isEmpty);
+        if (out.isEmpty()) out.put("", sites);   // no site opens it and none has a section: all of them under the first chip
+        return out;
+    }
+
+    /** A short, plain name for a section of the list ("Multi-Server" is "Many servers"); one not known here loses its " Streaming". */
+    static String chipName(String section) {
+        switch (section) {
+            case "Stream Aggregators": return "All-in-one";
+            case "P-Stream Forks": return "P-Stream";
+            case "Dedicated-Server": return "One server";
+            case "Multi-Server": return "Many servers";
+            case "Free w/ Ads": return "Free with ads";
+            case "Video Streaming": return "Video sites";
+            case "Classics / Public Domain": return "Classics";
+            case "Film Archives": return "Archives";
+            case "Cartoon Streaming": return "Cartoons";
+            case "TV Streaming": return "TV shows";
+            default: return section.replaceFirst(" Streaming$", "");
+        }
+    }
+
+    void pickSiteChip(String k, LinearLayout chips) {
+        if (k.equals(siteChip)) return;
+        siteChip = k;
+        shownSites = 0;
+        styleChips(chips);
+        drawSites();
+    }
+
+    void styleChips(LinearLayout chips) {
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            TextView c = (TextView) chips.getChildAt(i);
+            boolean on = ("c" + siteChip).equals(c.getTag());
+            c.setTextColor(on ? BG : TEXT);
+            c.setBackground(rounded(on ? TEXT : CARD, dp(22)));
+            focusable(c, dp(22));
+        }
+    }
+
+    /** The picked chip's sites in a grid, 5 across on a TV, 2 on a phone. */
+    void drawSites() {
+        sitesBox.removeAllViews();
+        int w = cardW;
+        Grid grid = new Grid(sitesBox);   // sets cardW to its cell
+        cardW = w;
+        addSites(grid, siteChips.get(siteChip), 0);
+    }
+
+    /** Ten more sites from `from` as compact cards (icon and address), then More while some are left: it adds the next ten in its place. */
+    void addSites(Grid grid, List<Sites.Site> sites, int from) {
+        int w = cardW, h = cardH;
+        cardW = grid.cell;
+        cardH = App.tv ? 48 : 46;   // under 52: no tags line
+        shownSites = Math.min(sites.size(), Math.max(from + SITES_SHOWN, shownSites));
+        for (Sites.Site s : sites.subList(from, shownSites)) grid.add(s);
+        if (shownSites < sites.size()) {
+            TextView more = (TextView) allCard(null, 0);
+            more.setText(App.t(R.string.home_more_arrow));
+            more.setOnClickListener(v -> {
+                int at = shownSites;
+                grid.remove(more);
+                addSites(grid, sites, at);
+                View first = sitesBox.findViewWithTag("s" + sites.get(at).url);   // the remote goes on to the first new site
+                if (first != null) first.requestFocus();
+            });
+            grid.add(more);
+        }
+        cardW = w;
+        cardH = h;
+    }
+
+    /** Saves the picked chip's sites in this new order as your order; the sites outside the chip keep their places. */
+    void saveChipOrder(List<Sites.Site> chip) {
+        List<Sites.Site> all = new ArrayList<>(options());
+        java.util.Set<Sites.Site> in = new java.util.HashSet<>(chip);
+        java.util.Iterator<Sites.Site> next = chip.iterator();
+        for (int k = 0; k < all.size(); k++) if (in.contains(all.get(k))) all.set(k, next.next());
+        saveOrder(all);
+    }
+
+    /** The kinds of address that open this title, best first: an episode's own page, then the title's. */
+    String[] kinds() {
+        return t.anime ? new String[]{"anime", "episode", "tv"} : t.series() ? new String[]{"episode", "tv"} : new String[]{"movie"};
+    }
+
     List<Sites.Site> rankedSites() {
         List<Sites.Site> row = Sites.load().get(t.anime ? Cats.ANIME : t.series() ? Cats.TV : Cats.MOVIES);
         if (t.anime && row != null) {
@@ -497,7 +615,7 @@ public class TitleActivity extends Home {
         if (row != null) {
             // the sites checked to play in the app first ("stable" in the title links), then by how far the app takes you there:
             // the episode's own page, then the title's, then a search for the name; 4K first within each, the list's order after that
-            String[] kinds = t.anime ? new String[]{"anime", "episode", "tv"} : t.series() ? new String[]{"episode", "tv"} : new String[]{"movie"};
+            String[] kinds = kinds();
             row = new ArrayList<>(row);
             // a site with Cloudflare's "verify you are human" check goes last
             // each site's rank worked out once: the sort asks for it thousands of times, and on the screen's thread that took a second
@@ -508,14 +626,21 @@ public class TitleActivity extends Home {
         }
         List<Sites.Site> out = new ArrayList<>();
         out.addAll(Sites.favorites());
-        if (row != null) for (Sites.Site s : row) if (!Sites.has(out, s.url) && out.size() < 30) out.add(s);
+        if (row != null) for (Sites.Site s : row) if (!Sites.has(out, s.url)) out.add(s);
         // the order you set (hold a site, Move) wins; a site it does not know yet goes after those it does
         List<String> mine = savedOrder();
-        if (!mine.isEmpty()) out.sort(java.util.Comparator.comparingInt(s -> {
-            int i = mine.indexOf(s.url);   // by address (two sites can share a name); a site that moved to a new ending, by its name
-            for (int k = 0; i < 0 && k < mine.size(); k++) if (Sites.name(Sites.hostOf(mine.get(k))).equals(s.key())) i = k;
-            return i < 0 ? Integer.MAX_VALUE : i;
-        }));
+        if (!mine.isEmpty()) {
+            // each site's place worked out once (every site is listed now, and the sort asks thousands of times)
+            List<String> names = new ArrayList<>();
+            for (String u : mine) names.add(Sites.name(Sites.hostOf(u)));
+            java.util.Map<Sites.Site, Integer> at = new java.util.HashMap<>();
+            for (Sites.Site s : out) {
+                int i = mine.indexOf(s.url);   // by address (two sites can share a name); a site that moved to a new ending, by its name
+                if (i < 0) i = names.indexOf(s.key());
+                at.put(s, i < 0 ? Integer.MAX_VALUE : i);
+            }
+            out.sort(java.util.Comparator.comparingInt(at::get));
+        }
         return out;
     }
 
@@ -540,14 +665,15 @@ public class TitleActivity extends Home {
 
     /** Puts the site being moved `by` places along (the list is saved as your order) and draws the page again with the remote on it. */
     void moveBy(int by) {
-        List<Sites.Site> now = new ArrayList<>(options());
+        List<Sites.Site> now = new ArrayList<>(siteChips.get(siteChip));
         int i = -1;
         for (int k = 0; k < now.size(); k++) if (now.get(k).url.equals(moving.url)) i = k;
         if (i < 0) { moving = null; return; }
         int j = Math.max(0, Math.min(now.size() - 1, i + by));
         if (j == i) return;
+        if (j >= shownSites) shownSites += SITES_SHOWN;   // moved past the last one shown: the next ten show
         now.add(j, now.remove(i));
-        saveOrder(now);
+        saveChipOrder(now);
         rebuild();
         focusMoving();
     }
@@ -568,9 +694,9 @@ public class TitleActivity extends Home {
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) focusKeys++;
         if (moving == null) return super.dispatchKeyEvent(e);
         int k = e.getKeyCode();
-        boolean grid = !t.series();   // a movie's sites are a grid: Up / Down move a whole row
+        // the sites are a grid: Up / Down move a whole row
         int by = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT ? -1 : k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? 1
-            : grid && k == android.view.KeyEvent.KEYCODE_DPAD_UP ? -across(5, 2, 230) : grid && k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? across(5, 2, 230) : 0;
+            : k == android.view.KeyEvent.KEYCODE_DPAD_UP ? -across(5, 2, 230) : k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? across(5, 2, 230) : 0;
         boolean done = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_BACK;
         if (by == 0 && !done) return super.dispatchKeyEvent(e);
         if (e.getAction() == android.view.KeyEvent.ACTION_UP) {
@@ -629,10 +755,10 @@ public class TitleActivity extends Home {
         return b;
     }
 
-    /** A series: a tap only picks the site, Watch and the episodes below play on it. A movie: the tap plays it there. */
+    /** A tap plays the title there (a series: where it was left, else its first episode) and remembers the site for Watch and the episodes. */
     @Override void openSite(Sites.Site s) {
         if (moving != null) {   // a phone moving a site: it goes before the one tapped
-            List<Sites.Site> now = new ArrayList<>(options());
+            List<Sites.Site> now = new ArrayList<>(siteChips.get(siteChip));
             Sites.Site m = moving;
             moving = null;
             if (m.url.equals(s.url)) { rebuild(); return; }   // itself: stays where it is
@@ -640,12 +766,12 @@ public class TitleActivity extends Home {
             int at = 0;
             while (at < now.size() && !now.get(at).url.equals(s.url)) at++;
             now.add(at, m);
-            saveOrder(now);
+            saveChipOrder(now);
             rebuild();
             return;
         }
         App.prefs.edit().putString(siteKey(), s.url).apply();
-        if (t.series()) rebuild(); else watch(null);
+        watch(null);
     }
 
     String pickedUrl;   // the chosen site of this drawing of the page (chosen() sorts every site: once per page, not once per card)
@@ -656,9 +782,21 @@ public class TitleActivity extends Home {
 
     // The title's own page when the site is known (by TMDB id), else the site with a search for its name
     android.content.Intent titleIntent(Sites.Site s) {
+        return titleIntent(s, s.url);
+    }
+
+    /** The same on `base`, the site's address or one of its mirrors: a mirror is the same site at another address, so the same paths. */
+    android.content.Intent titleIntent(Sites.Site s, String base) {
         String link = Sites.deeplink(s.url, t);
-        android.content.Intent in = WebActivity.open(this, s.name, s.url, link != null ? link : s.url);
+        android.net.Uri b = android.net.Uri.parse(base), l = link == null ? null : android.net.Uri.parse(link);
+        if (l != null && !base.equals(s.url) && String.valueOf(l.getHost()).equals(android.net.Uri.parse(s.url).getHost()))   // not a player on another host
+            link = l.buildUpon().scheme(b.getScheme()).encodedAuthority(b.getEncodedAuthority()).build().toString();
+        android.content.Intent in = WebActivity.open(this, s.name, base, link != null ? link : base);
         return link != null ? in.putExtra("play", !t.series()) : in.putExtra("q", t.name).putExtra("year", t.year);
+    }
+
+    @Override void openMirror(Sites.Site s, String mirror) {
+        startActivity(withTitle(titleIntent(s, mirror)));
     }
 
     /**

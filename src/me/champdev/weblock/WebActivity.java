@@ -390,7 +390,7 @@ public class WebActivity extends Activity {
         opening = wait;
         root.addView(wait, new FrameLayout.LayoutParams(-1, -1));
         // Anything the app drives from the start (the title's own page, a search for it, an episode) is behind the backdrop from the first frame
-        if (playAfterLoad || pendingQuery != null || (show != null && show.series() && getIntent().getIntExtra("episode", 0) > 0))
+        if (drives() && (playAfterLoad || pendingQuery != null || (show != null && show.series() && getIntent().getIntExtra("episode", 0) > 0)))
             step(App.t(Warp.state == Warp.State.CONNECTING ? R.string.web_connecting_warp : R.string.web_step_loading), null);
         if (!App.tv || App.mac || adultSite) addHomeButton(root);   // top right, where the player has it too; a TV has Menu, Back to home (a PC's mouse needs the button)
         setContentView(root);
@@ -481,16 +481,16 @@ public class WebActivity extends Activity {
                 v.evaluateJavascript(DL_HOOK, null);
                 if (spatnav != null && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) v.evaluateJavascript(spatnav, null);
                 if (pointer != null && pointer.on) v.evaluateJavascript("window.__fpClear&&__fpClear()", null);
-                String q = pendingQuery;
+                String q = drives() ? pendingQuery : null;
                 if (q != null && searchTries++ < 4) { step(App.t(R.string.web_step_search), null); autosearch(v, q, false); }
-                else if (pendingPick != null && searchTries++ < 8) { step(App.t(R.string.web_step_search), null); autosearch(v, pendingPick, true); }   // a results page that loaded anew
-                if (playAfterLoad) {
+                else if (drives() && pendingPick != null && searchTries++ < 8) { step(App.t(R.string.web_step_search), null); autosearch(v, pendingPick, true); }   // a results page that loaded anew
+                if (playAfterLoad && drives()) {
                     playAfterLoad = false;
                     step(App.t(R.string.web_step_play), sorry());
                     // twice: single-page players set themselves up a few seconds after the load; never once a stream is found
                     for (long at : new long[]{2500, 6000}) App.main.postDelayed(() -> { if (!sniffer.has() && !isFinishing()) v.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, at);
                 }
-                if (episodeAfterLoad != null && pendingPick == null) {   // on the show's page, not the search
+                if (episodeAfterLoad != null && pendingPick == null && drives()) {   // on the show's page, not the search
                     int[] ep = episodeAfterLoad;
                     episodeAfterLoad = null;
                     App.main.postDelayed(() -> pressEpisode(ep[0], ep[1]), 2500);   // single-page sites draw their episode list after the load
@@ -547,6 +547,14 @@ public class WebActivity extends Activity {
         });
     }
 
+    /**
+     * AnantPlayer on (Settings): the app drives the page (types the title in its search, presses Play and episodes, reads its servers)
+     * and moves its video over, with the AnantPlayer button. Off: the page is the site's alone, as in a browser: none of that.
+     */
+    static boolean drives() {
+        return App.prefs.getBoolean("native", true);
+    }
+
     // Sites fill in the poster (og:image) a few seconds after the title, so look twice
     void scheduleCapture() {
         App.main.removeCallbacks(capture);
@@ -557,7 +565,7 @@ public class WebActivity extends Activity {
     // A stream started on the page: hand it to the native player unless the user turned that off
     // A stream just appeared: look for the page's server list now, while the page is still awake
     void onSeen() {
-        if (!resumed || isFinishing()) return;
+        if (!resumed || isFinishing() || !drives()) return;
         // the lists are not emptied here: a site that starts two streams (Bingr) emptied them after the first scan answered, and the
         // second answer came after the player had paused the page. The first answer to this scan replaces them instead (Bridge.servers)
         scanDone = false;
@@ -570,7 +578,8 @@ public class WebActivity extends Activity {
     void onStream() {
         if (!resumed || isFinishing()) return;
         Sniffer.Hit hit = sniffer.best();
-        if (!App.prefs.getBoolean("native", true) || hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
+        if (!drives()) { hideOpening(); return; }   // the site's own player keeps it, and no AnantPlayer button
+        if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
         if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
@@ -752,7 +761,7 @@ public class WebActivity extends Activity {
 
     /** Press the episode in the page's own list (assets/frame.js); say so when no frame found it. */
     void pressEpisode(int season, int episode) {
-        if (isFinishing()) return;
+        if (isFinishing() || !drives()) return;
         episodeFound = false;
         web.evaluateJavascript("postMessage({fp:'episode',s:" + season + ",e:" + episode + "},'*')", null);
         App.main.postDelayed(() -> {
@@ -1050,7 +1059,7 @@ public class WebActivity extends Activity {
                 getIntent().removeExtra("season");
                 getIntent().removeExtra("episode");
             }
-            web.evaluateJavascript(CHIP, null);
+            if (drives()) web.evaluateJavascript(CHIP, null);   // not after "Use the site's player" turned it off
             if (res == PlayerActivity.RESULT_FAILED || res == PlayerActivity.RESULT_SITE) {
                 // The player could not play it, or was turned off: the site's own player carries on (it was held still for ours),
                 // from where ours stopped; a stream whose server refused ours is left to the page from now on
@@ -1119,7 +1128,11 @@ public class WebActivity extends Activity {
         if (sniffer.has()) { items.add(App.t(R.string.web_play_native)); acts.add(this::playNative); }
         boolean nat = App.prefs.getBoolean("native", true);
         items.add(App.t(nat ? R.string.web_native_auto : R.string.web_native_off));
-        acts.add(() -> { App.prefs.edit().putBoolean("native", !nat).apply(); toast(App.t(nat ? R.string.web_native_off_toast : R.string.web_native_on_toast)); });
+        acts.add(() -> {
+            App.prefs.edit().putBoolean("native", !nat).apply();
+            if (nat) web.evaluateJavascript("var c=document.getElementById('fp-native');c&&c.remove()", null);
+            toast(App.t(nat ? R.string.web_native_off_toast : R.string.web_native_on_toast));
+        });
         items.add(App.t(off ? R.string.web_use_warp : R.string.web_no_warp, key));
         acts.add(() -> { Warp.setBypassed(key, !off); Warp.route(off, web::reload); toast(App.t(off ? R.string.web_warp_on_site : R.string.web_site_direct)); });
         if (pointer != null) {
@@ -1173,7 +1186,7 @@ public class WebActivity extends Activity {
 
     /** `gif`: the cat for this moment, load | done (ignored without the cats). */
     void step(String gif, String text, String giveUp) {
-        if (dismissed || opening == null) return;
+        if (dismissed || opening == null || !drives()) return;
         if (openingGif != null && !gif.equals(openingGif.want)) openingGif.play(gif);
         openingText.setText(text);
         opening.setVisibility(View.VISIBLE);

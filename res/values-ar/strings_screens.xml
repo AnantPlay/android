@@ -75,6 +75,7 @@
     <string name="title_added">تمت الإضافة إلى قائمتي</string>
     <string name="title_removed">تمت الإزالة من قائمتي</string>
     <string name="title_watch_heading">"شاهد على  ·  انقر على موقع لفتح «%1$s»"</string>
+    <string name="title_sites_direct">"الأفضل"</string>
     <string name="title_cast">طاقم التمثيل</string>
     <string name="title_director">المخرج</string>
     <string name="title_writer">الكاتب</string>
