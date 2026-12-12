@@ -81,7 +81,7 @@ public class PlayerActivity extends Activity {
     View spinner;
     TextView speedLine;   // under the spinner while it buffers: how fast the video comes in
     final java.util.concurrent.atomic.AtomicLong netBytes = new java.util.concurrent.atomic.AtomicLong();   // every byte the player downloaded
-    long speedBytes, speedAt;
+    long speedBytes, speedAt, olderBytes, olderAt;   // the last two looks at the bytes downloaded, and when
     ImageView playPause;
     SeekBar seek;
     View controls;
@@ -896,6 +896,13 @@ public class PlayerActivity extends Activity {
         return new android.graphics.drawable.BitmapDrawable(getResources(), b);
     }
 
+    /** The three letters on the language button: SUB when nothing is picked, else the language's first letters ("1. Hindi" is HIN, not "1."). */
+    static String langBadge(String name) {
+        String letters = name.replaceFirst("^[^\\p{L}]+", "");   // a site numbers its tracks ("1. Hindi") and may start them with a flag
+        if (letters.isEmpty()) letters = name;
+        return letters.isEmpty() ? "SUB" : letters.substring(0, Math.min(3, letters.length())).toUpperCase(Locale.ROOT);
+    }
+
     /** Show or hide a button and give it its name (long press, TalkBack). What it is set to shows in the line under the title. */
     void show(LinearLayout t, boolean visible, String label) {
         t.setVisibility(visible ? View.VISIBLE : View.GONE);
@@ -1069,7 +1076,7 @@ public class PlayerActivity extends Activity {
         if (langs && !sd.equals(chipDub.getTag())) {   // its icon says which: SUB or DUB, ENG or HIN (the first letters)
             chipDub.setTag(sd);
             ImageView img = (ImageView) chipDub.getChildAt(0);
-            android.graphics.drawable.Drawable d = badge(sd.isEmpty() ? "SUB" : sd.substring(0, Math.min(3, sd.length())).toUpperCase(Locale.ROOT));
+            android.graphics.drawable.Drawable d = badge(langBadge(sd));
             img.setImageDrawable(d);
             img.getLayoutParams().width = d.getIntrinsicWidth();
             img.requestLayout();
@@ -1327,7 +1334,7 @@ public class PlayerActivity extends Activity {
                 if (s == Player.STATE_READY && readyAt == 0) readyAt = SystemClock.elapsedRealtime();
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 App.main.removeCallbacks(speedTick);
-                speedAt = 0;
+                speedAt = olderAt = 0;
                 speedLine.setVisibility(View.GONE);
                 if (s == Player.STATE_BUFFERING) App.main.post(speedTick);
                 if (s == Player.STATE_READY && getIntent().hasExtra("mime")) Iptv.played(channel());
@@ -2846,19 +2853,25 @@ public class PlayerActivity extends Activity {
         if (more) App.main.postDelayed(syncCheck, 120000);
     }
 
-    /** Once a second while buffering: the download speed since the last look ("2.4 MB/s"), shown from the second look on. */
+    /**
+     * Twice a second while buffering: the download speed over about the last second ("2.4 MB/s"; two looks back, as pieces of a
+     * stream arrive in bursts and half a second alone often saw none), shown from the second look on.
+     */
     final Runnable speedTick = new Runnable() {
         @Override public void run() {
             if (isFinishing() || spinner.getVisibility() != View.VISIBLE) { speedLine.setVisibility(View.GONE); return; }
             long b = netBytes.get(), t = SystemClock.elapsedRealtime();
             if (speedAt > 0 && t > speedAt) {
-                double perSec = (b - speedBytes) * 1000.0 / (t - speedAt);
+                long fromBytes = olderAt > 0 ? olderBytes : speedBytes, from = olderAt > 0 ? olderAt : speedAt;
+                double perSec = (b - fromBytes) * 1000.0 / (t - from);
                 speedLine.setText(perSec >= 1e6 ? String.format(Locale.ROOT, "%.1f MB/s", perSec / 1e6) : String.format(Locale.ROOT, "%d KB/s", Math.round(perSec / 1e3)));
                 speedLine.setVisibility(View.VISIBLE);
             }
+            olderBytes = speedBytes;
+            olderAt = speedAt;
             speedBytes = b;
             speedAt = t;
-            App.main.postDelayed(this, 1000);
+            App.main.postDelayed(this, 500);
         }
     };
 

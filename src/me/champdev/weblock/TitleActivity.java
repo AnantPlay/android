@@ -137,7 +137,7 @@ public class TitleActivity extends Home {
         hero.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         // The title's wide picture runs edge to edge behind the top of the page and fades into it
         FrameLayout top = new FrameLayout(this);
-        String art = Catalog.backdrop(t);
+        String art = App.lowRam() ? "" : Catalog.backdrop(t);   // a box with little memory: no wide picture behind the top
         int lead = col.getPaddingTop() + (art.isEmpty() ? 0 : u(10, 10));   // room above the poster
         int tall = lead + dp(w * 3 / 2) + u(8, 6);   // the picture is as tall as the poster and its margins, no more
         if (!art.isEmpty()) {
@@ -257,7 +257,7 @@ public class TitleActivity extends Home {
         col.addView(scroller);
         if (firstCard == null) firstCard = watch;
 
-        if (!t.people.isEmpty()) castRow();   // above the sites, a grid
+        if (!t.people.isEmpty() && !App.lowRam()) castRow();   // above the sites, a grid (a box with little memory shows the names in the facts only)
 
         // The sites that carry this kind of title: tap one and its own search box is filled in with the title
         List<Sites.Site> sites = options();
@@ -441,6 +441,7 @@ public class TitleActivity extends Home {
         String cc = countryCode(t.country);
         if (cc != null && Catalog.languages(cc).length > 0)
             rows.add(new String[]{kind, new java.util.Locale("", cc).getDisplayCountry(), "local=" + cc, ""});
+        if (App.lowRam() && rows.size() > 1) rows = rows.subList(0, 1);   // a box with little memory: the first row only
         final int at = built;
         for (String[] r : rows) {
             android.view.View h = heading(r[0], r[1]);

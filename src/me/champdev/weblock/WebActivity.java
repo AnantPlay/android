@@ -514,37 +514,48 @@ public class WebActivity extends Activity {
         web.setDownloadListener(this::download);
         web.addJavascriptInterface(new Bridge(), "AnantPlay");
 
-        // assets/frame.js: pauses the page's players and finds its server list, in every frame
-        try {
-            String frameHook = "window.__apLate=" + Sites.lateHosts() + ";" + Sites.readAll(getAssets().open("frame.js"));
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-                WebViewCompat.addDocumentStartJavaScript(web, frameHook, Collections.singleton("*"));
-        } catch (IOException ignored) { }
-        if (App.tv) {
-            try {
-                // roles.js (what things are) goes first; spatnav.js (what to do about them) uses it
-                spatnav = Sites.readAll(getAssets().open("roles.js")) + "\n" + Sites.readAll(getAssets().open("spatnav.js"));
-            } catch (IOException ignored) { }
-            if (spatnav != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-                WebViewCompat.addDocumentStartJavaScript(web, spatnav, Collections.singleton("*"));
-        }
-
         // Don't let the first request leak out before the WARP tunnel is in place
         String url = getIntent().getStringExtra("url");
         if (Warp.state == Warp.State.CONNECTING) status.setText(App.t(R.string.web_connecting_warp));
-        Warp.whenSettled(() -> {
+        Warp.whenSettled(8000, () -> {   // at most 8 s: a WARP that is slow to connect no longer holds the page back
             status.setVisibility(View.GONE);
             if (opening.getVisibility() == View.VISIBLE) step(App.t(R.string.web_step_loading), null);
             if (Warp.state == Warp.State.FAILED) toast(App.t(R.string.web_warp_failed));
             // The page loads once the route is really set (it is set here, not at app start)
             Warp.route(!Warp.bypassed(siteOf(String.valueOf(Uri.parse(siteUrl).getHost()))), () -> {
                 if (isFinishing() || isDestroyed()) return;
-                int sn = getIntent().getIntExtra("season", 0), en = getIntent().getIntExtra("episode", 0);
-                if (show != null && show.series() && en > 0) openEpisode(Math.max(1, sn), en, url);
-                else web.loadUrl(url);
-                web.requestFocus();
+                // the page scripts are downloaded, not in the app: the very first page waits for them (no internet: it opens without)
+                Runnable open = () -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    injectScripts();
+                    int sn = getIntent().getIntExtra("season", 0), en = getIntent().getIntExtra("episode", 0);
+                    if (show != null && show.series() && en > 0) openEpisode(Math.max(1, sn), en, url);
+                    else web.loadUrl(url);
+                    web.requestFocus();
+                };
+                if (Scripts.ready()) open.run();
+                else {   // 8 s at most: a network that hangs must not keep the page closed
+                    boolean[] ran = {false};
+                    Runnable once = () -> { if (!ran[0]) { ran[0] = true; open.run(); } };
+                    App.io.execute(() -> { Scripts.refresh(); runOnUiThread(once); });
+                    App.main.postDelayed(once, 8000);
+                }
             });
         });
+    }
+
+    /**
+     * Adds the page scripts (Scripts) to run in every page this view loads from now on: frame.js pauses the page's players and finds its
+     * server list, in every frame; on a TV roles.js (what things are) goes first, then spatnav.js (what to do about them) uses it.
+     */
+    void injectScripts() {
+        boolean at = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        String frame = Scripts.get("frame.js");
+        if (at && !frame.isEmpty()) WebViewCompat.addDocumentStartJavaScript(web, "window.__apLate=" + Sites.lateHosts() + ";" + frame, Collections.singleton("*"));
+        if (!App.tv) return;
+        String nav = Scripts.get("roles.js") + "\n" + Scripts.get("spatnav.js");
+        spatnav = nav.trim().isEmpty() ? null : nav;
+        if (spatnav != null && at) WebViewCompat.addDocumentStartJavaScript(web, spatnav, Collections.singleton("*"));
     }
 
     /**
@@ -759,7 +770,7 @@ public class WebActivity extends Activity {
         });
     }
 
-    /** Press the episode in the page's own list (assets/frame.js); say so when no frame found it. */
+    /** Press the episode in the page's own list (Scripts: frame.js); say so when no frame found it. */
     void pressEpisode(int season, int episode) {
         if (isFinishing() || !drives()) return;
         episodeFound = false;
@@ -897,12 +908,11 @@ public class WebActivity extends Activity {
         }
     }
 
-    /** Types the title into the site's search box (assets/autosearch.js); the page calls AnantPlay.searched() once it has. */
+    /** Types the title into the site's search box (Scripts: autosearch.js); the page calls AnantPlay.searched() once it has. */
     void autosearch(WebView v, String q, boolean pickOnly) {
         java.util.regex.Matcher y = java.util.regex.Pattern.compile("\\d{4}").matcher(String.valueOf(getIntent().getStringExtra("year")));
-        try {
-            v.evaluateJavascript(Sites.readAll(getAssets().open("autosearch.js")) + "(" + JSONObject.quote(q) + "," + JSONObject.quote(y.find() ? y.group() : "") + "," + pickOnly + ")", null);
-        } catch (IOException ignored) { }
+        String script = Scripts.get("autosearch.js");
+        if (!script.isEmpty()) v.evaluateJavascript(script + "(" + JSONObject.quote(q) + "," + JSONObject.quote(y.find() ? y.group() : "") + "," + pickOnly + ")", null);
     }
 
     public class Bridge {

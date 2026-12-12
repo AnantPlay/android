@@ -2,20 +2,22 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.31.0
+## 2.32.0
 
 ### ✨ New
-- **Watch on, by kind**: a title's sites sit under chips: *Best* (the sites that open this title's own page, and your favorites), then one per kind of site (all-in-one, one server, many servers, free with ads, archives...). Each site shows under one chip only, 10 at a time with **More** for the next 10, on compact cards.
-- **Full addresses on site cards**: the site's own address instead of its list name, so a site and its new address tell apart; a long one shrinks to fit. A `*` after it means the site has mirrors: hold OK on it to open one. On a title page, a mirror opens the title there, not its front page.
-- **One press plays**: OK (or a tap) on a site on a title page plays it, on a TV as on a phone, for series too; the site is remembered for Watch and the episodes.
-- **New and Popular on All**: the Movies and TV tabs with the All chip have a New row and a Popular row (the most watched of every language), then the full list, like a language's page.
-- **App links**: `anantplay://` links open any tab or page from other apps, launchers or a computer (for example `anantplay://movies?lang=Hindi`, `anantplay://title/movie/tt1375666`, `anantplay://search?q=batman`, `anantplay://sites/Movies`).
+- **A lighter Home**: after Live now and your own rows (Continue watching, Favorites, My list) come one New row each for films and series (the one the Movies and TV tabs open on, in your language), new anime and new for kids, then studios and platforms as one line of small chips, then the other sites. More on a row opens the Movies, TV or Anime tab. Other languages read "Arabic Sites" and so on.
+- **More rows for every pick**: on Movies and TV, every language and genre, alone or together (Hindi and Comedy), now has New, Popular, Top rated and Classics (the most watched from before 2000) above the full list. A row with nothing in it stays hidden.
+- **Top rated and Classics on the Anime tab**: New, Top rated and Classics above Popular.
+- **Lighter on 1 GB TVs**: on a box with little memory, pictures are smaller and fewer (rows of 8), and title pages leave out the cast row, the big picture and the extra rows. Home leaves out its rotating picture and the studios, kids and anime rows. Screens you leave let go of their pictures. It turns on by itself.
+- **Site fixes without an update**: the scripts that drive sites (finding servers, languages and episodes, remote navigation) are now downloaded at start and every 6 hours, so a fix for a site reaches you without a new app version. The first start needs internet.
 
 ### 🔧 Changed
-- **AnantPlayer off now means off**: the site works on its own, as in a browser: no AnantPlayer button on the page, and the app no longer types the title, presses Play or picks episodes for you.
-- **Player on a phone**: the Quality button is back in the button row.
+- **WARP connects faster**: it tries every address at once instead of one after another (about 9 seconds at worst instead of almost a minute), and a page waits at most 8 seconds for it.
+- **Download speed while buffering** updates twice a second.
+- **The ad block list** takes a fraction of the memory it did and is downloaded on first start.
 
 ### 🐛 Fixed
-- **The IPTV tab kept redrawing** (and lagged) when no channel list was added.
-- **TV: the focused Watch button** lost its left edge.
-- **A title opened by its link alone** had no name.
+- **Anime New and Popular on Home** showed the same shows.
+- **The language button** showed "1." for a site's numbered languages ("1. Hindi"); it shows HIN.
+- **Quality on some sites** listed the player's speeds and skip times.
+- **A genre's full list on Movies** (with All languages) began with the same films as its New row; it now starts with the most watched.

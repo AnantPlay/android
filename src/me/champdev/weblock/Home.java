@@ -43,8 +43,9 @@ import java.util.Map;
 public class Home extends Activity {
     // One accent, kept for play and progress; everything else is ink, two card tones and two text tones
     static final int BG = 0xFF0E0C13, CARD = 0xFF1A1721, CARD_HI = 0xFF282431, NAV = 0xFF131019, ACCENT = 0xFFFF3B5C, TEXT = 0xFFF4F2F7, MUTED = 0xFF9690A3;
-    // Decoded pictures: a sixth of the app's memory (it was a fixed 24 MB, about 17 posters, so scrolling back decoded them all again)
-    static final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>((int) Math.min(Runtime.getRuntime().maxMemory() / 6, 64L << 20)) {
+    // Decoded pictures: a sixth of the app's memory (it was a fixed 24 MB, about 17 posters, so scrolling back decoded them all again);
+    // on a box with little memory a twelfth, 8 MB at most
+    static final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(App.lowRam() ? (int) Math.min(Runtime.getRuntime().maxMemory() / 12, 8L << 20) : (int) Math.min(Runtime.getRuntime().maxMemory() / 6, 64L << 20)) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getAllocationByteCount(); }
     };
     // Pictures load on their own threads (the shared pool is busy with catalogs and WARP), one download per picture however many cards ask
@@ -164,6 +165,7 @@ public class Home extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (Scripts.due()) Warp.whenSettled(() -> App.io.execute(Scripts::refresh));   // the page scripts: at start, then every 6 hours
         boolean back = App.tv && (focusKey != null || focusPath != null) && savedTab == tab;   // coming back from a video or a page
         skipFocus = back;
         if (back) {   // the page holds the focus (unseen) while it is redrawn, so it never flashes on the rail's first button
@@ -184,6 +186,12 @@ public class Home extends Activity {
     int savedScroll, savedTab = -1;
     View lastCard;   // TV: the card in the page the remote was on last (it is on the rail when a tab is pressed)
     final java.util.Map<Integer, Object[]> places = new java.util.HashMap<>();   // tab > {focusKey, focusPath, scroll}: where each tab was left
+
+    /** A box with little memory: a screen that is no longer in front lets go of its cards and pictures (onResume draws it again). */
+    @Override protected void onStop() {
+        super.onStop();
+        if (App.lowRam() && col != null) col.removeAllViews();
+    }
 
     @Override protected void onPause() {
         super.onPause();
@@ -497,9 +505,11 @@ public class Home extends Activity {
     }
 
     void buildHome() {
-        heroBox = new FrameLayout(this);   // filled by the first poster row that has titles
-        heroBox.setVisibility(View.GONE);
-        col.addView(heroBox);
+        if (!App.lowRam()) {   // a box with little memory: no big rotating picture
+            heroBox = new FrameLayout(this);   // filled by the first poster row that has titles
+            heroBox.setVisibility(View.GONE);
+            col.addView(heroBox);
+        }
         if (!Update.available().isEmpty()) col.addView(updateLine(Update.available()));
 
         // sports on right now come first, the biggest 15 (all of them are on the Sports tab)
@@ -539,37 +549,27 @@ public class Home extends Activity {
             posterRow(row(), App.t(R.string.home_my_list), mine);
         }
         String movies = App.t(R.string.home_tab_movies), shows = App.t(R.string.home_tab_tv), anime = App.t(R.string.home_tab_anime);
-        // The viewer's own country first (its languages' most popular titles), then the world's
-        String region = App.region();
+        // Films and series, one row each: the New row the Movies and TV tabs open on (the viewer's own language's, else every
+        // language's). More opens that tab
+        String lang = firstLang(), fresh = App.t(R.string.home_new) + (lang.isEmpty() ? "" : " \u00B7 " + lang);
+        String newRow = lang.isEmpty() ? "genre=" + Catalog.NEW : "rank=new:" + lang;
         loadHero();
-        if (Catalog.languages(region).length > 0) {
-            String country = new java.util.Locale("", region).getDisplayCountry();
-            titleRow(movies, country, "movie", "local=" + region, 1);
-            titleRow(shows, country, "series", "local=" + region, 2);
-        }
-        // The viewer's own AIOMetadata setup: the catalogs it shows on home, in its order
-        for (String[] c : Aio.rows())
-            titleRow(c[2], c[0].equals("movie") ? movies : c[0].equals("series") ? shows : c[0].startsWith("anime") ? anime : "", c[0].equals("movie") ? "movie" : "series", Aio.ROW + c[0] + "/" + c[1], -1);
+        titleRow(movies, fresh, "movie", newRow, 1);
+        titleRow(shows, fresh, "series", newRow, 2);
         // The rows below the first screen are added a frame later, so Home shows up at once
         final int id = built;
         col.post(() -> { if (id == built && tab == 0) lowerHome(movies, shows, anime); });
     }
 
     void lowerHome(String movies, String shows, String anime) {
-        // Each kind: what just came out, then what everyone watches (anime: Kitsu's trending)
-        String fresh = App.t(R.string.home_new), popular = App.t(R.string.home_popular);
-        platformRow("movie");
-        brandRow(App.t(R.string.home_studios), "studios", null);
-        titleRow(movies, fresh, "movie", "genre=" + Catalog.NEW, 1);
-        titleRow(movies, popular, "movie", "", 1);
-        titleRow(shows, fresh, "series", "genre=" + Catalog.NEW, 2);
-        titleRow(shows, popular, "series", "", 2);
-        String kids = App.t(R.string.home_kids);   // the brands children know, then family titles (More opens the tab on its Family chip)
-        brandRow(kids, null, KIDS);
-        titleRow(kids, movies, "movie", "genre=Family", 1);
-        titleRow(kids, shows, "series", "genre=Family", 2);
-        titleRow(anime, fresh, "series", Catalog.NEW_ANIME, 4);
-        titleRow(anime, popular, "series", Catalog.TRENDING_ANIME, 4);
+        // New anime (airing now; More: the Anime tab), and new for kids (the newest family films; More: the Movies tab on its Family chip)
+        String fresh = App.t(R.string.home_new);
+        titleRow(fresh, anime, "series", Catalog.NEW_ANIME, 4);
+        titleRow(fresh, App.t(R.string.home_kids), "movie", Catalog.KIDS_NEW, 1);
+        // The viewer's own AIOMetadata setup: the catalogs it shows on home, in its order
+        for (String[] c : Aio.rows())
+            titleRow(c[2], c[0].equals("movie") ? movies : c[0].equals("series") ? shows : c[0].startsWith("anime") ? anime : "", c[0].equals("movie") ? "movie" : "series", Aio.ROW + c[0] + "/" + c[1], -1);
+        studioChips();
 
         sourcesNote(Sources.SITES);
         List<Sites.Site> more = Sites.load().get(Cats.MORE);
@@ -1144,16 +1144,21 @@ public class Home extends Activity {
 
     /** A poster row that draws at once from disk if it can, else fills in when the catalog answers. */
     void titleRow(String head, String sub, String type, String extra, int moreTab) {
+        titleRow(head, sub, type, extra, moreTab, "");
+    }
+
+    /** `only`: a genre: the list's titles of it alone, and the row goes when it has none. */
+    void titleRow(String head, String sub, String type, String extra, int moreTab, String only) {
         View h = heading(head, sub);
         col.addView(h);
         LinearLayout row = row();
         final int id = built;
-        boolean local = extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW);   // a bonus row: gone when its source is down, no error line
-        List<Catalog.Title> hit = Catalog.cached(type, extra);
+        boolean local = !only.isEmpty() || extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW) || extra.equals(Catalog.CLASSIC_ANIME) || extra.equals(Catalog.KIDS_NEW);   // a bonus row: gone when its source is down, no error line
+        List<Catalog.Title> hit = ofGenre(Catalog.cached(type, extra), only);
         if (hit != null && !(local && hit.isEmpty())) { fillPosters(row, head, hit, extra, moreTab); return; }
         skeleton(row, posterW());
         whenNear((View) row.getParent(), () -> App.io.execute(() -> {
-            List<Catalog.Title> list = Catalog.list(type, extra);
+            List<Catalog.Title> list = ofGenre(Catalog.list(type, extra), only);
             runOnUiThread(() -> {
                 if (id != built) return;
                 row.removeAllViews();
@@ -1165,6 +1170,47 @@ public class Home extends Activity {
                 else { row.addView(note(App.t(R.string.home_catalog_offline))); App.checkConnection(); }
             });
         }));
+    }
+
+    /**
+     * Studios and platforms as one line of small chips: the viewer's country's services at once, then the studios and the brands
+     * children know when the brand file is here. Each opens its page.
+     */
+    void studioChips() {
+        View h = heading(App.t(R.string.home_studios_platforms));
+        col.addView(h);
+        LinearLayout row = row();
+        for (String[] s : Catalog.services(App.region()))
+            row.addView(brandChip(s[1], s[2], v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", s[0]).putExtra("kind", "movie"))));
+        final int id = built;
+        whenNear((View) row.getParent(), () -> App.io.execute(() -> {
+            List<String[]> chips = new ArrayList<>();   // {list, brand, name, color}
+            for (Catalog.Brand b : Catalog.brands("studios")) chips.add(new String[]{"studios", b.id, b.name, b.color});
+            for (String[] o : KIDS) for (Catalog.Brand b : Catalog.brands(o[0])) if (b.id.equals(o[1]) && !o[0].equals("studios")) chips.add(new String[]{o[0], b.id, b.name, b.color});
+            runOnUiThread(() -> {
+                if (id != built) return;
+                for (String[] c : chips)
+                    row.addView(brandChip(c[2], c[3], v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", c[0]).putExtra("brand", c[1]))));
+            });
+        }));
+    }
+
+    /** A small chip with a service's or brand's name in its own color (no logos: they are trademarks). */
+    View brandChip(String name, String color, View.OnClickListener click) {
+        int c = TEXT;
+        try { c = Color.parseColor(color); } catch (RuntimeException ignored) { }
+        TextView t = text(name, sp(15, 14), c, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(1);
+        LinearLayout.LayoutParams lp = cardParams(App.tv ? 120 : 96, App.tv ? 44 : 38);
+        lp.width = -2;
+        t.setPadding(dp(18), 0, dp(18), 0);
+        t.setLayoutParams(lp);
+        t.setBackground(rounded(CARD, dp(App.tv ? 22 : 19)));
+        t.setTag("platform:" + name);
+        focusable(t, dp(App.tv ? 22 : 19));
+        t.setOnClickListener(click);
+        return t;
     }
 
     /** The streaming services of the viewer's country as tiles: each opens what is popular on it (movies or series first, by `kind`) and its brands. */
@@ -1235,26 +1281,20 @@ public class Home extends Activity {
     /** `extra` "genre=X": More opens the tab on that genre chip. moreTab -1: no More (the row is on that tab already). */
     void fillPosters(LinearLayout row, String head, List<Catalog.Title> list, String extra, int moreTab) {
         if (extra.startsWith(Aio.ROW)) { posterRow(row, head, list, "movie", extra); return; }   // 15 and a More that opens all of the setup's list as a grid
-        if (extra.startsWith("rank=")) {   // a language's New or Popular: 15 and a More that opens all of it as a grid
+        if (extra.startsWith("rank=") && moreTab < 0) {   // a language's New or Popular on its tab: 15 and a More that opens all of it as a grid
             String[] r = extra.substring(5).split(":", 2);
-            posterRow(row, App.t(r[0].equals("new") ? R.string.home_new : R.string.home_popular) + (r[1].equals("All") ? "" : "  " + r[1]), list);
+            posterRow(row, App.t(rankName(r[0])) + (r[1].equals("All") ? "" : "  " + r[1]), list);
             View top = row.getChildAt(0);
             if (App.tv && top != null && autoFocus != null && getCurrentFocus() == autoFocus && above(top, autoFocus)) { top.requestFocus(); autoFocus = top; }
             return;
         }
-        if (tab == 0 && extra.isEmpty() && !list.isEmpty()) {   // Home's Popular: not what the New row above shows (what is trending is mostly new)
-            List<Catalog.Title> fresh = Catalog.cached(list.get(0).type, "genre=" + Catalog.NEW);
-            java.util.Set<String> shown = new java.util.HashSet<>();
-            if (fresh != null) for (Catalog.Title t : fresh.subList(0, Math.min(14, fresh.size()))) shown.add(t.id);
-            List<Catalog.Title> rest = new ArrayList<>();
-            for (Catalog.Title t : list) if (!shown.contains(t.id)) rest.add(t);
-            list = rest;
-        }
-        for (Catalog.Title t : list.subList(0, Math.min(14, list.size()))) row.addView(posterCard(t, posterW()));
+        for (Catalog.Title t : list.subList(0, Math.min(rowMax() - 1, list.size()))) row.addView(posterCard(t, posterW()));   // and the More card
         if (moreTab < 0) return;
         row.addView(moreCard(v -> {
             if (extra.isEmpty() || extra.startsWith("genre=")) { langs.put(moreTab, ""); genres.put(moreTab, extra.replaceFirst("^genre=", "")); }
+            else if (extra.equals(Catalog.KIDS_NEW)) { langs.put(moreTab, ""); genres.put(moreTab, "Family"); }
             else if (extra.startsWith("local=")) { langs.put(moreTab, Catalog.languages(extra.substring(6))[0]); genres.remove(moreTab); }
+            else if (extra.startsWith("rank=")) { langs.put(moreTab, extra.substring(extra.indexOf(':') + 1)); genres.remove(moreTab); }
             if (moreTab == tab) build(); else selectTab(moreTab);   // the All page's New row: its own tab, drawn again with the New chip
         }));
     }
@@ -1270,15 +1310,18 @@ public class Home extends Activity {
         return more;
     }
 
-    /** A sideways row of titles shows 15; a longer list ends in a More card that opens all of it as a grid, in the same order. */
+    /** How many titles a sideways row shows: 15, or 8 on a box with little memory. */
+    static int rowMax() { return App.lowRam() ? 8 : 15; }
+
+    /** A sideways row of titles shows 15 (8 on a box with little memory); a longer list ends in a More card that opens all of it as a grid, in the same order. */
     void posterRow(LinearLayout row, String name, List<Catalog.Title> list) {
         posterRow(row, name, list, null, null);
     }
 
     /** `type` + `pages` (a Catalog list as loadPage takes it): the list goes on, so More opens a grid that keeps loading it as it is scrolled. */
     void posterRow(LinearLayout row, String name, List<Catalog.Title> list, String type, String pages) {
-        for (Catalog.Title t : list.subList(0, Math.min(15, list.size()))) row.addView(posterCard(t, posterW()));
-        if (list.size() > 15 || pages != null && !list.isEmpty()) row.addView(moreCard(v -> ListActivity.open(this, name, list, type, pages)));
+        for (Catalog.Title t : list.subList(0, Math.min(rowMax(), list.size()))) row.addView(posterCard(t, posterW()));
+        if (list.size() > rowMax() || pages != null && !list.isEmpty()) row.addView(moreCard(v -> ListActivity.open(this, name, list, type, pages)));
     }
 
     /** Movies, TV and Anime: the sites that carry them, then the native catalog (genre chips, posters, load more). */
@@ -1294,7 +1337,11 @@ public class Home extends Activity {
             cardH = App.tv ? 92 : 62;
         }
         firstCard = null;   // the remote opens on the first poster, not on a site or a language chip (focusContent)
-        if (category.equals(Cats.ANIME)) titleRow(App.t(R.string.home_new_anime), "", "series", Catalog.NEW_ANIME, -1);
+        if (category.equals(Cats.ANIME)) {   // the tab's fixed list is Popular; above it New, Top rated and Classics
+            titleRow(App.t(R.string.home_new_anime), "", "series", Catalog.NEW_ANIME, -1);
+            titleRow(App.t(R.string.home_top_rated), "", "series", Catalog.TOP_ANIME, -1);
+            titleRow(App.t(R.string.home_classics), "", "series", Catalog.CLASSIC_ANIME, -1);
+        }
         // Two picks, used together: a language (or All) and a genre (All by default). A language with a genre is that language's
         // list with only that genre's titles kept (every source's titles say their genres)
         String lang = pickedLang(), picked = genres.getOrDefault(tab, "");
@@ -1303,11 +1350,13 @@ public class Home extends Activity {
         only = both ? picked : "";
         scanned = kept = 0;
         if (fixedGenre.isEmpty()) platformRow(type);
-        if (fixedGenre.isEmpty() && type.equals("movie")) brandRow(App.t(R.string.home_studios), "studios", null);   // as on Home
+        if (fixedGenre.isEmpty() && type.equals("movie") && !App.lowRam()) brandRow(App.t(R.string.home_studios), "studios", null);   // as on Home
         // The chips say which list this is; only the Anime tab has one fixed list, under its own heading
         col.addView(fixedGenre.isEmpty() ? genreChips(type) : heading(App.t(R.string.home_popular_animation)));
-        if (genre.startsWith(Catalog.LANG) && !both) languageRows(type, genre.substring(Catalog.LANG.length()));
+        // every pick gets its New and Popular rows over the full list: a language, a genre, or both (that language's, of that genre)
+        if (fixedGenre.isEmpty() && !lang.isEmpty()) languageRows(type, lang, both ? picked : "");
         else if (fixedGenre.isEmpty() && genre.isEmpty()) allRows(type);
+        else if (fixedGenre.isEmpty() && !picked.equals(Catalog.NEW)) genreRows(type, picked);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         col.addView(holder);
@@ -1315,17 +1364,35 @@ public class Home extends Activity {
         focusFirst = App.tv && firstCard == null && !skipFocus;   // the list is not here yet: showPage hands the remote over
     }
 
-    /** Under a language's chip: its New and Popular rows (left out while the scraper's file is not there), then All, the full list below. */
-    void languageRows(String type, String language) {
-        titleRow(App.t(R.string.home_new), language, type, "rank=new:" + language, -1);
-        titleRow(App.t(R.string.home_popular), language, type, "rank=popular:" + language, -1);
-        col.addView(heading(App.t(R.string.home_all), language));
+    /** The scraper's lists of a language (languages/<Name>.json) after New: most voted, best rated, and the most voted from before 2000. */
+    static final String[] RANKS = {"popular", "top", "classic"};
+
+    static int rankName(String rank) {
+        return rank.equals("new") ? R.string.home_new : rank.equals("top") ? R.string.home_top_rated : rank.equals("classic") ? R.string.home_classics : R.string.home_popular;
     }
 
-    /** Under All and All: New and Popular rows as a language's page has (Popular: the scraper's 100 most voted of every language), then All. */
+    /**
+     * Under a language's chip: its New, Popular, Top rated and Classics rows (each left out while the scraper's file lacks it), then
+     * All, the full list below. With a genre picked too, the rows keep that genre's titles (a row with none goes).
+     */
+    void languageRows(String type, String language, String only) {
+        String sub = only.isEmpty() ? language : language + " \u00B7 " + only;
+        titleRow(App.t(R.string.home_new), sub, type, "rank=new:" + language, -1, only);
+        for (String r : RANKS) titleRow(App.t(rankName(r)), sub, type, "rank=" + r + ":" + language, -1, only);
+        col.addView(heading(App.t(R.string.home_all), sub));
+    }
+
+    /** Under All and a genre: that genre's titles in the New list and in every language's Popular, Top rated and Classics, then All. */
+    void genreRows(String type, String genre) {
+        titleRow(App.t(R.string.home_new), genre, type, "genre=" + Catalog.NEW, -1, genre);
+        for (String r : RANKS) titleRow(App.t(rankName(r)), genre, type, "rank=" + r + ":All", -1, genre);
+        col.addView(heading(App.t(R.string.home_all), genre));
+    }
+
+    /** Under All and All: the rows a language's page has (Popular, Top rated, Classics: every language together in the scraper's file), then All. */
     void allRows(String type) {
         titleRow(App.t(R.string.home_new), "", type, "genre=" + Catalog.NEW, tab);
-        titleRow(App.t(R.string.home_popular), "", type, "rank=popular:All", -1);   // left out while the scraper's file is not there
+        for (String r : RANKS) titleRow(App.t(rankName(r)), "", type, "rank=" + r + ":All", -1);   // each left out while the scraper's file lacks it
         col.addView(heading(App.t(R.string.home_all)));
     }
 
@@ -1343,6 +1410,14 @@ public class Home extends Activity {
     String only = "";   // the genre kept out of a language's list, "" = all of it
     int scanned, kept;  // pages of that list looked through for it, and titles of it found
     static final int SCAN_PAGES = 30;   // ponytail: a genre is picked out of a language's 600 most popular titles here; the scraper could build language x genre lists if that runs short
+
+    /** The titles of a genre ("" = all of them); null stays null (the list could not be read). */
+    static List<Catalog.Title> ofGenre(List<Catalog.Title> list, String genre) {
+        if (list == null || genre.isEmpty()) return list;
+        List<Catalog.Title> out = new ArrayList<>();
+        for (Catalog.Title t : list) if (ofGenre(t, genre)) out.add(t);
+        return out;
+    }
 
     /** Is the title of this genre? The chip's name, or the name another source gives the same genre ("Action & Adventure", "Science Fiction"). */
     static boolean ofGenre(Catalog.Title t, String genre) {
@@ -3454,7 +3529,7 @@ public class Home extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutParams(cardParams(cardW, cardH));
         card.setPadding(u(16, 10), u(10, 6), u(16, 10), u(10, 6));
-        TextView name = text(language, sp(17, 15), TEXT, true);
+        TextView name = text(App.t(R.string.home_language_sites, language), sp(17, 15), TEXT, true);
         name.setSingleLine();
         name.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(name);
@@ -3775,6 +3850,7 @@ public class Home extends Activity {
                 }
                 if (!tmp.renameTo(f)) return null;
             } else if (System.currentTimeMillis() - f.lastModified() > 24L * 3600 * 1000) f.setLastModified(System.currentTimeMillis());
+            if (App.lowRam()) min = min * 2 / 3;   // a box with little memory: pictures a third smaller each way, under half the memory
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);
