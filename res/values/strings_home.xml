@@ -257,6 +257,9 @@
     <string name="home_kids">Kids</string>
     <string name="home_studios">Studios</string>
     <string name="home_top_rated">Top rated</string>
+    <string name="home_classics">Classics</string>
+    <string name="home_language_sites">%1$s Sites</string>
+    <string name="home_studios_platforms">Studios &amp; platforms</string>
     <string name="home_documentaries">Documentaries</string>
     <string name="home_swipe_controls">Swipe for brightness and volume</string>
     <string name="home_swipe_controls_help">Swipe up or down on the left of the picture for brightness, on the right for volume</string>

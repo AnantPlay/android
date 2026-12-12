@@ -69,10 +69,27 @@ public class App extends Application {
         return c.toUpperCase(java.util.Locale.ROOT);
     }
 
-    /** The system is nearly out of memory, or we left the screen: decoded pictures go, they are on disk. */
+    private static Boolean lowRam;
+
+    /**
+     * A box with little memory (a 1 GB TV): fewer and smaller pictures, shorter rows, no cast row. The device says so, or under 1.5 GB,
+     * or an app heap under 128 MB (the player's own test); the pref "lowram" ("1" / "0") overrides, for testing.
+     */
+    static synchronized boolean lowRam() {
+        if (lowRam == null) {
+            String set = prefs.getString("lowram", "");
+            android.app.ActivityManager am = app.getSystemService(android.app.ActivityManager.class);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            lowRam = set.isEmpty() ? am.isLowRamDevice() || mi.totalMem >> 20 < 1536 || am.getMemoryClass() < 128 : set.equals("1");
+        }
+        return lowRam;
+    }
+
+    /** The system is running short of memory, or we left the screen: decoded pictures go, they are on disk (sooner on a box with little). */
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_RUNNING_CRITICAL) Home.images.evictAll();
+        if (level >= (lowRam() ? TRIM_MEMORY_RUNNING_LOW : TRIM_MEMORY_RUNNING_CRITICAL)) Home.images.evictAll();
     }
 
     @Override public void onCreate() {

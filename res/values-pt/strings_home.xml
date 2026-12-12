@@ -236,6 +236,9 @@
     <string name="home_kids">Infantil</string>
     <string name="home_studios">Estúdios</string>
     <string name="home_top_rated">Mais bem avaliados</string>
+    <string name="home_classics">Clássicos</string>
+    <string name="home_language_sites">Sites em %1$s</string>
+    <string name="home_studios_platforms">Estúdios e plataformas</string>
     <string name="home_documentaries">Documentários</string>
     <string name="home_swipe_controls">Deslizar para brilho e volume</string>
     <string name="home_swipe_controls_help">Deslize para cima ou para baixo à esquerda da imagem para o brilho, à direita para o volume</string>

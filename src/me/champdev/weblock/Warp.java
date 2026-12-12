@@ -205,6 +205,15 @@ final class Warp {
         });
     }
 
+    /** Like whenSettled, but also runs after maxMs when WARP is still connecting: the page opens without it, and WARP keeps trying. */
+    static void whenSettled(long maxMs, Runnable r) {
+        if (state != State.CONNECTING) { App.main.post(r); return; }
+        boolean[] ran = {false};   // both calls come on the main thread
+        Runnable once = () -> { if (!ran[0]) { ran[0] = true; r.run(); } };
+        whenSettled(once);
+        App.main.postDelayed(once, maxMs);
+    }
+
     /** The proxy the native player uses for a host: WARP, unless it is off, bypassed for this site, or the host is on your own network. */
     static Proxy proxyFor(String host) {
         boolean local = host == null || !host.contains(".")
