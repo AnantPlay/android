@@ -21,7 +21,8 @@ final class Catalog {
     /** Genre chips that are really other lists: popular titles out lately (see fresh), and Cinemeta's catalog of this year's releases. */
     static final String NEW = "New";
     /** A row's `extra` for New anime (see newAnime). */
-    static final String NEW_ANIME = "anime=new", TRENDING_ANIME = "anime=trending";
+    static final String KIDS_NEW = "kids=new";   // Home's kids row: the newest family films
+    static final String NEW_ANIME = "anime=new", TRENDING_ANIME = "anime=trending", TOP_ANIME = "anime=top", CLASSIC_ANIME = "anime=classic";
     /** The Anime tab's grid: Kitsu's most popular anime (paged), every title marked as anime. Used as the tab's genre. */
     static final String POPULAR_ANIME = "anime-popular";
 
@@ -85,10 +86,13 @@ final class Catalog {
             if (got != null && (!got.isEmpty() || extra.contains("skip="))) return got;   // a later page that is empty: the end of the setup's list
         }
         if (extra.startsWith("local=")) return local(type, extra.substring(6), false);
+        if (extra.equals(KIDS_NEW)) return family(fresh(type, false));
         if (extra.startsWith("rank=")) return rank(type, extra.substring(5), false);
         if (extra.startsWith("genre=" + LANG)) return language(type, extra.substring(6 + LANG.length()), false);
         if (extra.equals(NEW_ANIME)) return newAnime(false);
         if (extra.equals(TRENDING_ANIME)) return kitsu("kitsu-anime-trending", new int[]{0}, 0, false);
+        if (extra.equals(TOP_ANIME)) return kitsu("kitsu-anime-rating", TOP_PAGES, 0, false);
+        if (extra.equals(CLASSIC_ANIME)) return classicAnime(false);
         if (extra.startsWith("genre=" + POPULAR_ANIME)) return popularAnime(extra, false);
         if (extra.startsWith("genre=" + NEW)) return extra.contains("skip=") ? new ArrayList<>() : fresh(type, false);   // one page only
         if (extra.startsWith("genre=" + PLATFORM)) {   // one list of about 100 per service and kind, no pages
@@ -145,6 +149,17 @@ final class Catalog {
     static List<Title> newAnime(boolean diskOnly) {
         // Kitsu's skip=20 repeats page one; 40 onwards are the next pages
         return kitsu("kitsu-anime-airing", new int[]{0, 40, 60, 80, 100}, java.time.LocalDate.now().minusDays(120).getYear(), diskOnly);
+    }
+
+    static final int[] TOP_PAGES = {0, 40, 60};   // Kitsu's best rated: 60 (its skip=20 repeats page one)
+
+    /** Anime classics: Kitsu's most popular that started before 2000, from its first 200 (its best rated are nearly all newer). */
+    static List<Title> classicAnime(boolean diskOnly) {
+        List<Title> all = kitsu("kitsu-anime-popular", new int[]{0, 40, 60, 80, 100, 120, 140, 160, 180, 200}, 0, diskOnly);
+        if (all == null) return null;
+        List<Title> out = new ArrayList<>();
+        for (Title t : all) if (startYear(t.year) > 0 && startYear(t.year) < 2000) out.add(t);
+        return out;
     }
 
     /** A Kitsu catalog's shows with an IMDb id, those that started in `from` or later (0 = all), each once, in Kitsu's order. */
@@ -338,6 +353,14 @@ final class Catalog {
         return any ? new ArrayList<>(out.values()) : null;
     }
 
+    /** The family titles of a list (Home's kids row: the newest family films); null stays null. */
+    static List<Title> family(List<Title> list) {
+        if (list == null) return null;
+        List<Title> out = new ArrayList<>();
+        for (Title t : list) if (t.genres.toLowerCase(java.util.Locale.ROOT).contains("family")) out.add(t);
+        return out;
+    }
+
     /** Our own per-language lists, built weekly by the scraper repo's job: a file per language with new and popular titles. */
     static final String LANGUAGE_FILES = "https://raw.githubusercontent.com/AnantPlay/scraper/main/languages/";
 
@@ -418,10 +441,13 @@ final class Catalog {
             if (got != null && (!got.isEmpty() || extra.contains("skip="))) return got;
         }
         if (extra.startsWith("local=")) return local(type, extra.substring(6), true);
+        if (extra.equals(KIDS_NEW)) return family(fresh(type, true));
         if (extra.startsWith("rank=")) return rank(type, extra.substring(5), true);
         if (extra.startsWith("genre=" + LANG)) return language(type, extra.substring(6 + LANG.length()), true);
         if (extra.equals(NEW_ANIME)) return newAnime(true);
         if (extra.equals(TRENDING_ANIME)) return kitsu("kitsu-anime-trending", new int[]{0}, 0, true);
+        if (extra.equals(TOP_ANIME)) return kitsu("kitsu-anime-rating", TOP_PAGES, 0, true);
+        if (extra.equals(CLASSIC_ANIME)) return classicAnime(true);
         if (extra.startsWith("genre=" + POPULAR_ANIME)) return popularAnime(extra, true);
         if (extra.startsWith("genre=" + NEW)) return extra.contains("skip=") ? new ArrayList<>() : fresh(type, true);
         if (extra.startsWith("genre=" + PLATFORM) && extra.contains("skip=")) return new ArrayList<>();
@@ -827,6 +853,8 @@ final class Catalog {
         t.votes = x.optInt("votes");
         JSONArray tags = x.optJSONArray("tags");
         if (tags != null) t.tags = tags.join(" ").replace("\"", "");
+        JSONArray genres = x.optJSONArray("genres");   // TMDB's names ("Comedy", "Sci-Fi & Fantasy"): the genre chips filter by them
+        if (genres != null) t.genres = genres.join(" \u00B7 ").replace("\"", "");
         return t.id.startsWith("tt") && !t.name.isEmpty() && !t.upcoming() ? t : null;
     }
 

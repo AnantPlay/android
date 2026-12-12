@@ -233,14 +233,18 @@ final class Aio {
         String rest = extra.replaceFirst("(?:^|&)skip=\\d+$", ""), genre = rest.startsWith("genre=") ? rest.substring(6) : "";
         if (extra.equals(Catalog.NEW_ANIME)) return url("anime", "mal.airing", "", 0);
         if (extra.equals(Catalog.TRENDING_ANIME)) return first(new String[]{"mal.season_top", "mal.most_popular", "mal.top_anime"}, 0);
+        // Top rated and Classics: the built-in Kitsu lists (the setup's "top anime" comes back in popularity order, the same as Popular)
+        if (extra.equals(Catalog.TOP_ANIME) || extra.equals(Catalog.CLASSIC_ANIME)) return null;
         if (genre.equals(Catalog.POPULAR_ANIME)) return first(new String[]{"mal.most_popular", "mal.top_anime"}, skip);
         if (genre.startsWith(Catalog.PLATFORM)) {   // "platform:nfx", one genre of it "platform:nfx:Action"
             String[] p = genre.substring(Catalog.PLATFORM.length()).split(":", 2);
             return url(type, "streaming." + (p[0].equals("jhs") ? "hst" : p[0]), p.length > 1 ? p[1] : "", skip);   // the setup calls JioHotstar hst
         }
-        if (rest.startsWith("search=") || genre.startsWith(Catalog.LANG) || genre.equals(Catalog.NEW) || extra.startsWith("local=") || extra.startsWith("rank=")) return null;
+        if (rest.startsWith("search=") || genre.startsWith(Catalog.LANG) || genre.equals(Catalog.NEW) || extra.startsWith("local=") || extra.equals(Catalog.KIDS_NEW) || extra.startsWith("rank=")) return null;
         // Popular is what is watched this week: the setup's "TMDB Popular" is newest first (the same titles as New)
         String trending = genre.isEmpty() ? url(type, "tmdb.trending", "Week", skip) : null;
+        // a movie genre's full list: the built-in one, most watched first (the setup's is newest first, so it began with the New row's films)
+        if (trending == null && type.equals("movie")) return null;
         return trending != null ? trending : url(type, "tmdb.top", genre, skip);
     }
 

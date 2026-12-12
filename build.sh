@@ -12,7 +12,6 @@ VERSION_CODE=${VERSION_CODE:-23200}
 VERSION_NAME=${VERSION_NAME:-2.32.0}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
-scripts/fetch-assets.sh   # ad blocklist (kept out of the repository)
 rm -rf build && mkdir -p build/classes
 
 # Release key, created once. Back up release.jks + release.pass: updates need the same key.
