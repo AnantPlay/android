@@ -111,14 +111,22 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           export APK_DIR=pr-apks
-          bash .github/emulator/run_tests.sh
+          # -k so a hung adb/uiautomator child cannot outlive the step (bash defers TERM while waiting)
+          timeout -k 20 3300 bash .github/emulator/run_tests.sh
 
       - name: Assert evidence (gates)
         run: python3 .github/emulator/assert.py
 
       - name: Show results
         if: always()
-        run: cat out/results.txt 2>/dev/null || echo "no results.txt"
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cat out/results.txt 2>/dev/null || echo "no results.txt"
+          # hang/crash forensics for the evidence branch
+          timeout 30 adb exec-out screencap -p > out/final_screen.png 2>/dev/null || true
+          timeout 30 adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|Hist #|mResumed" | head -15 > out/final_activity.txt || true
+          echo "--- test breadcrumb ---"
+          cat out/test_breadcrumb.txt 2>/dev/null || echo "(none)"
 
       - name: Upload evidence
         if: always()

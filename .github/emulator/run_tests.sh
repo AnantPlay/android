@@ -15,12 +15,20 @@ BASE=http://10.0.2.2:8099
 PASS=(); FAIL=()
 check() { if [ "$2" = 0 ]; then PASS+=("$1"); echo "PASS  $1"; else FAIL+=("$1"); echo "FAIL  $1"; fi; }
 
-dump()  { $ADB shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 || true; $ADB pull /sdcard/d.xml "$OUT/$1.xml" >/dev/null 2>&1 || true; }
-shot()  { $ADB shell screencap -p /sdcard/s.png >/dev/null 2>&1 || true; $ADB pull /sdcard/s.png "$OUT/$1.png" >/dev/null 2>&1 || true; }
+# uiautomator dump can block forever on some images: hard-timeouts + retries, breadcrumb on failure
+dump()  {
+  timeout 30 $ADB shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 ||
+    timeout 30 $ADB shell uiautomator dump /dev/tty > "$OUT/$1.xml" 2>/dev/null ||
+    timeout 30 $ADB shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 ||
+    echo "$(date +%H:%M:%S) DUMP-FAILED $1" >> "$OUT/test_breadcrumb.txt"
+  $ADB pull /sdcard/d.xml "$OUT/$1.xml" >/dev/null 2>&1 || true
+}
+shot()  { timeout 30 $ADB shell screencap -p /sdcard/s.png >/dev/null 2>&1 || true; $ADB pull /sdcard/s.png "$OUT/$1.png" >/dev/null 2>&1 || true; }
+mark()  { echo "$(date +%H:%M:%S) $*" >> "$OUT/test_breadcrumb.txt"; }
 hastext() { python3 ui.py has "$OUT/$1.xml" "$2" >/dev/null 2>&1; }
 taptext() { local xy; xy=$(python3 ui.py tap "$OUT/$2.xml" "$2") || return 1; $ADB shell input tap $xy; }
 
-SIZE=$($ADB shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)
+SIZE=$(timeout 20 $ADB shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)
 SW=${SIZE%x*}; SH=${SIZE#*x}
 up_scroll() { $ADB shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/4)) 300; }
 
@@ -108,7 +116,7 @@ wait_track() { # tag: subtitle fetched? chip label or the engine's scan line
 }
 
 # ---------- S0: installs, first launch, settings, title page ----------
-echo "== S0 setup =="
+mark "SECTION S0 setup"; echo "== S0 setup =="
 ls -la "$APK_DIR"
 
 cat > "$OUT/body_main.json" <<EOF
@@ -123,7 +131,7 @@ EOF
 
 $ADB install -r "$APK_DIR"/AnantPlay-Android-*.apk > "$OUT/install_android.txt" 2>&1
 check "install_android_flavor" $?
-$ADB shell am start -n $PKG/.Home > /dev/null 2>&1
+timeout 60 $ADB shell am start -n $PKG/.Home > /dev/null 2>&1
 sleep 8
 dump "smoke_home"; shot "smoke_home"
 hastext "smoke_home" "Home"; check "android_flavor_launches" $?
@@ -132,7 +140,7 @@ $ADB install -r "$APK_DIR"/AnantPlay-TV-*.apk > "$OUT/install_tv.txt" 2>&1
 check "install_tv_flavor" $?
 $ADB shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 $ADB shell am force-stop $PKG
-$ADB shell am start -n $PKG/.Home > /dev/null 2>&1
+timeout 60 $ADB shell am start -n $PKG/.Home > /dev/null 2>&1
 sleep 10
 dump "first_run"; shot "first_run"
 for t in Continue OK Skip "Got it"; do
@@ -142,7 +150,7 @@ shot "first_run_final"
 hastext "first_run" "Home"; check "tv_flavor_launches" $?
 
 # settings: WARP off (addon fetch must not be proxied), addon URL, auto subtitles Sinhala
-$ADB shell am start -a android.intent.action.VIEW -d "anantplay://settings" > /dev/null 2>&1
+timeout 60 $ADB shell am start -a android.intent.action.VIEW -d "anantplay://settings" > /dev/null 2>&1
 sleep 3
 dump "settings_top"
 # WARP defaults ON: the row asks "Turn WARP off?" — if there is no confirm the tap silently
@@ -197,13 +205,13 @@ sleep 2; dump "settings_final"; shot "settings_final"
 hastext "settings_final" "Sinhala"; check "settings_shows_sinhala" $?
 
 # title page (Cinemeta catalog over the network)
-$ADB shell am start -a android.intent.action.VIEW -d "anantplay://title/movie/tt0111161" > /dev/null 2>&1
+timeout 60 $ADB shell am start -a android.intent.action.VIEW -d "anantplay://title/movie/tt0111161" > /dev/null 2>&1
 sleep 12
 dump "title_page"; shot "title_page"
 hastext "title_page" "Shawshank"; check "title_page_loads" $?
 
 # ---------- Pass A: piecewise playback, measurement ----------
-echo "== Pass A: piecewise =="
+mark "SECTION Pass A: piecewise"; echo "== Pass A: piecewise =="
 start_logcat s1a; start_poll s1a
 cast_play "$OUT/body_main.json" s1a; check "ask_dialog_plays" $?
 wait_playing s1a; check "playing_started" $?
@@ -213,7 +221,7 @@ wait_pos 595 || true
 stop_bg
 
 # ---------- Pass B: seek / pause / rotate / quality ----------
-echo "== Pass B: interactions =="
+mark "SECTION Pass B: interactions"; echo "== Pass B: interactions =="
 start_logcat s1b; start_poll s1b
 cast_play "$OUT/body_main.json" s1b; check "ask_dialog_replays" $?
 wait_playing s1b; check "replay_started" $?
@@ -303,7 +311,7 @@ curl -s -m 10 "http://127.0.0.1:8765/do?a=stop" > /dev/null
 stop_bg
 
 # ---------- S3: wrong-movie file never applied ----------
-echo "== S3: wrong file =="
+mark "SECTION S3: wrong file"; echo "== S3: wrong file =="
 start_logcat s3; start_poll s3
 cast_play "$OUT/body_wrong.json" s3; check "wrong_ask_plays" $?
 wait_playing s3; check "wrong_playing" $?
@@ -311,7 +319,7 @@ sample_subs s3 30 90 150 180
 stop_bg
 
 # ---------- S4: music over a cut: no applies while music plays ----------
-echo "== S4: music =="
+mark "SECTION S4: music"; echo "== S4: music =="
 start_logcat s4; start_poll s4
 cast_play "$OUT/body_music.json" s4; check "music_ask_plays" $?
 wait_playing s4; check "music_playing" $?
@@ -319,7 +327,7 @@ sample_subs s4 30 90 140 170 200 230 260 300 340
 wait_pos 350 || true
 stop_bg
 
-echo "== summary =="
+mark "SECTION summary"; echo "== summary =="
 printf 'PASS %d / FAIL %d\n' "${#PASS[@]}" "${#FAIL[@]}" | tee "$OUT/run_summary.txt"
 for f in "${FAIL[@]}"; do echo "FAILED: $f" | tee -a "$OUT/run_summary.txt"; done
 [ "${#FAIL[@]}" -eq 0 ]

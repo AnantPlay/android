@@ -45,8 +45,10 @@ def load_logcat(tag):
         if ts is None:
             continue
         if "map applied" in line:
-            offs = [int(m.group(1)) for m in re.finditer(r"\[[-\d]+s:([+-]\d+)s x", line)]
-            events["applies"].append({"t": ts, "offs": offs, "raw": line.strip()})
+            # describe() pieces: " [fromS:+offS xRATE]" — delay at video t = off of the last piece with from <= t
+            pieces = [(int(m.group(1)), int(m.group(2)))
+                      for m in re.finditer(r"\[(-?\d+)s:([+-]\d+)s x", line)]
+            events["applies"].append({"t": ts, "pieces": pieces, "raw": line.strip()})
         elif "lined up" in line:
             events["confirms"].append({"t": ts, "raw": line.strip()})
         elif "s heard" in line:
@@ -123,13 +125,20 @@ def cue_at(cues, file_ms):
     return None
 
 
-def applied_delay_at(applies, wall_ms, settle_ms=3000):
-    """delay of the last apply that landed >=3 s before this sample, else None"""
+def applied_delay_at(applies, wall_ms, pos_s, settle_ms=3000):
+    """delay the renderer had at pos_s: the map from the last apply that landed >=3 s
+    before this sample, evaluated at the piece covering pos_s. None if nothing applied yet."""
     best = None
     for ap in applies:
-        if ap["t"] <= wall_ms - settle_ms and ap["offs"]:
-            best = ap["offs"]
-    return best
+        if ap["t"] <= wall_ms - settle_ms and ap["pieces"]:
+            best = ap["pieces"]
+    if best is None:
+        return None
+    delay = best[0][1]
+    for frm, off in best:
+        if frm <= pos_s:
+            delay = off
+    return delay
 
 
 # ---------------------------------------------------------------- Pass A
@@ -153,41 +162,50 @@ for cut in cuts:
     ideal_new = ideal_delay(segs, cut + 5)
     hit = None
     for ap in s1a["applies"]:
-        if ap["t"] > wall_cut and any(abs(o - ideal_new) <= 5 for o in ap["offs"]):
-            hit = (ap["t"] - wall_cut) / 1000.0
-            break
+        if ap["t"] > wall_cut and ap["pieces"]:
+            # the map as applied after the cut: the piece covering the new segment
+            delay = ap["pieces"][0][1]
+            for frm, off in ap["pieces"]:
+                if frm <= cut + 5:
+                    delay = off
+            if abs(delay - ideal_new) <= 5:
+                hit = (ap["t"] - wall_cut) / 1000.0
+                break
     latency.append((cut, hit))
 check("passA_all_cuts_corrected", all(h is not None for _, h in latency),
       "latency_s=" + ", ".join(f"{c}s:{'%.1fs' % h if h is not None else 'NONE'}" for c, h in latency))
 
-# offset error + track integrity over post-settle samples
-errs, blanks, mismatches, settled = [], 0, 0, 0
+# offset error + track integrity over post-settle samples. Samples inside a cut's
+# correction window (cut..cut+30 s, where the old delay is legitimately still applied)
+# are counted as transitions and reported, but kept out of the steady-state mean.
+errs, blanks, mismatches, settled, transitions = [], 0, 0, 0, 0
 for wall_ms, pos_s, shown in samp_a:
     ideal = ideal_delay(segs, pos_s)
-    ap = applied_delay_at(s1a["applies"], wall_ms)
-    if ap is None:
+    applied = applied_delay_at(s1a["applies"], wall_ms, pos_s)
+    if applied is None:
         continue                      # nothing applied yet: pre-engine samples don't count
-    applied = ap[0]
     settled += 1
-    errs.append(abs(applied - ideal))
     want = cue_at(cues, pos_s * 1000 - applied * 1000)
-    if want is None:
-        continue                      # gap: showing anything is fine
-    shown_n = None
-    m = re.match(r"Line (\d+)", shown or "")
-    if m:
-        shown_n = int(m.group(1))
-    if not shown:
-        blanks += 1
-    elif shown_n != want:
-        mismatches += 1
+    if want is not None:
+        shown_n = None
+        m = re.match(r"Line (\d+)", shown or "")
+        if m:
+            shown_n = int(m.group(1))
+        if not shown:
+            blanks += 1
+        elif shown_n != want:
+            mismatches += 1
+    if any(c <= pos_s < c + 30 for c in cuts):
+        transitions += 1
+        continue
+    errs.append(abs(applied - ideal))
 
 if errs:
     mean_err = sum(errs) / len(errs)
     over1 = sum(1 for e in errs if e > 1)
     check("passA_offset_error", mean_err <= 3.0,
           f"mean|err|={mean_err:.2f}s over1s={over1}/{len(errs)} ({100*over1/len(errs):.0f}%) "
-          f"max={max(errs):.1f}s settled={settled}")
+          f"max={max(errs):.1f}s settled={settled} transitions_excluded={transitions}")
 else:
     check("passA_offset_error", False, "no settled samples")
 check("passA_disappearing", blanks == 0, f"blanks={blanks} mismatches={mismatches} settled={settled}")
@@ -200,7 +218,15 @@ if os.path.isfile(p):
     seek_wall = int(open(p).read().strip() or 0)
 s1b = load_logcat("s1b")
 ideal_seek = ideal_delay(segs, 335)
-seek_fix = any(ap["t"] > seek_wall + 3000 and any(abs(o - ideal_seek) <= 5 for o in ap["offs"])
+def piece_delay(pieces, t):
+    delay = pieces[0][1]
+    for frm, off in pieces:
+        if frm <= t:
+            delay = off
+    return delay
+
+seek_fix = any(ap["t"] > seek_wall + 3000 and ap["pieces"]
+               and abs(piece_delay(ap["pieces"], 335) - ideal_seek) <= 5
                for ap in s1b["applies"]) if seek_wall else False
 check("passB_seek_refit", seek_fix,
       f"applies_after_seek={sum(1 for a in s1b['applies'] if a['t'] > seek_wall + 3000)} "
