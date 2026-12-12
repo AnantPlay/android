@@ -32,9 +32,11 @@ if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
 fi
 echo "sdkmanager=$SDKMANAGER" | tee -a "$OUT/provision_breadcrumb.txt"
 [ -n "$SDKMANAGER" ] || { echo "FAIL: sdkmanager not found"; exit 3; }
-yes | "$SDKMANAGER" --licenses > /dev/null || true
-"$SDKMANAGER" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64" > "$OUT/sdkmanager.log" 2>&1
+yes | timeout 120 "$SDKMANAGER" --licenses > /dev/null || true
+timeout 600 "$SDKMANAGER" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64" > "$OUT/sdkmanager.log" 2>&1 \
+  || { echo "FAIL: sdkmanager install failed/timed out"; tail -20 "$OUT/sdkmanager.log"; exit 3; }
 tail -3 "$OUT/sdkmanager.log"
+echo "sdk packages done $(date -u +%T)" | tee -a "$OUT/provision_breadcrumb.txt"
 
 echo "== AVD =="
 AVDMANAGER=$(dirname "$SDKMANAGER")/avdmanager
@@ -48,12 +50,18 @@ nohup "$EMULATOR" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu s
   -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
 echo $! > "$OUT/emulator.pid"
 export PATH="${ANDROID_HOME}/platform-tools:$PATH"
-adb wait-for-device
+sleep 3
+if ! kill -0 "$(cat "$OUT/emulator.pid")" 2>/dev/null; then
+  echo "FAIL: emulator process died immediately"; tail -30 "$OUT/emulator.log"; exit 4
+fi
+echo "emulator started, waiting for adb" | tee -a "$OUT/provision_breadcrumb.txt"
+timeout 180 adb wait-for-device || { echo "FAIL: no adb device within 180s"; adb devices; tail -30 "$OUT/emulator.log"; exit 4; }
 for i in $(seq 1 180); do
   b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
   [ "$b" = "1" ] && break
   sleep 2
 done
+echo "boot_completed check: '$b' after ~$((i*2))s" | tee -a "$OUT/provision_breadcrumb.txt"
 [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || { echo "FAIL: boot"; tail -30 "$OUT/emulator.log"; exit 3; }
 echo "booted in ~$((i*2))s"
 adb shell settings put global window_animation_scale 0
