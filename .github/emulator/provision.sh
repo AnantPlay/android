@@ -47,14 +47,20 @@ printf 'no\nno\n' | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;
 cat "$OUT/avdmanager.log"
 "$AVDMANAGER" list avd > "$OUT/avd_list.txt" 2>&1 || true
 cat "$OUT/avd_list.txt"
-if [ ! -f "$HOME/.android/avd/ci.ini" ] && [ ! -d "$HOME/.android/avd/ci.avd" ]; then
-  echo "FAIL: AVD ci was not created under $HOME/.android/avd"
-  ls -la "$HOME/.android/avd" 2>/dev/null || echo "(no avd dir at all)"
+if ! grep -q "Name: ci" "$OUT/avd_list.txt"; then
+  echo "FAIL: AVD ci missing from avdmanager list"
   exit 3
 fi
-echo "AVD ci created" | tee -a "$OUT/provision_breadcrumb.txt"
+# avdmanager may place the AVD under the XDG config dir; the emulator only searches
+# ANDROID_AVD_HOME / SDK_HOME/avd / HOME/.android — pin it to wherever it really is.
+AVD_PATH=$(awk '/Name: ci/{f=1} f && /Path:/{print $2; exit}' "$OUT/avd_list.txt")
+export ANDROID_AVD_HOME=$(dirname "$AVD_PATH")
+echo "AVD ci created at $AVD_PATH (ANDROID_AVD_HOME=$ANDROID_AVD_HOME)" | tee -a "$OUT/provision_breadcrumb.txt"
+echo "export ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$OUT/provision_env.sh"
 
 echo "== boot =="
+# ANDROID_AVD_HOME was exported above (XDG vs legacy path mismatch)
+echo "booting with ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-<default>}" | tee -a "$OUT/provision_breadcrumb.txt"
 EMULATOR="${ANDROID_HOME}/emulator/emulator"
 nohup "$EMULATOR" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
