@@ -85,57 +85,92 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 
 echo "== force ro.product.device=macapk (TV receiver on a phone image) =="
-adb root > /dev/null 2>&1 || true
-sleep 2
+echo "adb identity: $(adb shell id 2>/dev/null | tr -d '\r')" | tee -a "$OUT/provision_breadcrumb.txt"
+adb root > "$OUT/adb_root.txt" 2>&1 || true
+cat "$OUT/adb_root.txt"
+sleep 3
 adb wait-for-device
-adb disable-verity > "$OUT/disable_verity.txt" 2>&1 || true
-cat "$OUT/disable_verity.txt"
-if grep -qi "reboot" "$OUT/disable_verity.txt"; then
-  adb reboot; adb wait-for-device
-  for i in $(seq 1 90); do
+for i in $(seq 1 30); do
+  id_out=$(adb shell id 2>/dev/null | tr -d '\r')
+  case "$id_out" in *uid=0*) break;; esac
+  sleep 1
+done
+echo "after root: $id_out" | tee -a "$OUT/provision_breadcrumb.txt"
+
+# Path 1: does this emulator accept -prop ro.product.device=...? (probe the help text)
+"${ANDROID_HOME}/emulator/emulator" -help-all > "$OUT/emulator_help.txt" 2>&1 || true
+grep -iE "^\s*-prop|property" "$OUT/emulator_help.txt" | head -10 || true
+PROPFLAG=""
+if grep -qE "^\s*-prop " "$OUT/emulator_help.txt"; then PROPFLAG="-prop ro.product.device=macapk"; fi
+echo "propflag='$PROPFLAG'" | tee -a "$OUT/provision_breadcrumb.txt"
+
+# Path 2: a direct setprop (works only if the property service allows rewriting this ro.*)
+adb shell "setprop ro.product.device macapk" > "$OUT/setprop.txt" 2>&1 || true
+cat "$OUT/setprop.txt"
+DEV=$(adb shell getprop ro.product.device | tr -d '\r')
+echo "after setprop: $DEV" | tee -a "$OUT/provision_breadcrumb.txt"
+
+if [ "$DEV" != "macapk" ] && [ -n "$PROPFLAG" ]; then
+  # Path 3: relaunch the emulator with -prop
+  echo "relaunching emulator with $PROPFLAG" | tee -a "$OUT/provision_breadcrumb.txt"
+  adb emu kill > /dev/null 2>&1 || true
+  sleep 5
+  pkill -f "emulator -avd ci" 2>/dev/null || true
+  sleep 2
+  nohup "${ANDROID_HOME}/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot \
+    -gpu swiftshader_indirect -camera-back none -camera-front none $PROPFLAG > "$OUT/emulator.log" 2>&1 &
+  echo $! > "$OUT/emulator.pid"
+  timeout 180 adb wait-for-device || { echo "FAIL: no adb after -prop relaunch"; exit 4; }
+  for i in $(seq 1 120); do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
     sleep 2
   done
-  adb root > /dev/null 2>&1 || true; sleep 2; adb wait-for-device
+  DEV=$(adb shell getprop ro.product.device | tr -d '\r')
+  echo "after -prop relaunch: $DEV" | tee -a "$OUT/provision_breadcrumb.txt"
 fi
-adb remount > "$OUT/remount.txt" 2>&1 || true
-cat "$OUT/remount.txt"
-force_prop() {
-  local f="$1"
-  adb remount > /dev/null 2>&1 || true
-  if adb shell "grep -q '^ro.product.device=' '$f' 2>/dev/null"; then
-    adb shell "sed -i 's/^ro\\.product\\.device=.*/ro.product.device=macapk/' '$f'" 2>&1 || true
-  else
-    adb shell "echo 'ro.product.device=macapk' >> '$f'" 2>&1 || true
-  fi
-  adb shell "grep '^ro.product.device=' '$f' 2>/dev/null || true"
-}
-force_prop /system/build.prop
-adb reboot
-adb wait-for-device
-for i in $(seq 1 90); do
-  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
-  sleep 2
-done
-DEV=$(adb shell getprop ro.product.device | tr -d '\r')
-echo "ro.product.device=$DEV"
+
 if [ "$DEV" != "macapk" ]; then
-  echo "first attempt got '$DEV' — trying /product/build.prop"
-  adb root > /dev/null 2>&1 || true; sleep 2; adb wait-for-device
+  # Path 4: disable verity + remount + patch build.prop (classic route)
+  adb disable-verity > "$OUT/disable_verity.txt" 2>&1 || true
+  cat "$OUT/disable_verity.txt"
+  if grep -qi "reboot" "$OUT/disable_verity.txt"; then
+    adb reboot; adb wait-for-device
+    for i in $(seq 1 90); do
+      [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+      sleep 2
+    done
+    adb root > /dev/null 2>&1 || true; sleep 3; adb wait-for-device
+  fi
+  adb remount > "$OUT/remount.txt" 2>&1 || true
+  cat "$OUT/remount.txt"
+  force_prop() {
+    local f="$1"
+    adb remount > /dev/null 2>&1 || true
+    if adb shell "grep -q '^ro.product.device=' '$f' 2>/dev/null"; then
+      adb shell "sed -i 's/^ro\\.product\\.device=.*/ro.product.device=macapk/' '$f'" 2>&1 || true
+    else
+      adb shell "echo 'ro.product.device=macapk' >> '$f'" 2>&1 || true
+    fi
+    adb shell "grep '^ro.product.device=' '$f' 2>/dev/null || true"
+  }
+  force_prop /system/build.prop
   force_prop /product/build.prop
-  adb reboot; adb wait-for-device
+  adb reboot
+  adb wait-for-device
   for i in $(seq 1 90); do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
     sleep 2
   done
   DEV=$(adb shell getprop ro.product.device | tr -d '\r')
-  echo "ro.product.device=$DEV"
+  echo "ro.product.device=$DEV" | tee -a "$OUT/provision_breadcrumb.txt"
 fi
+
 if [ "$DEV" != "macapk" ]; then
-  echo "FAIL: could not set ro.product.device (got '$DEV') — cast receiver will not start"
+  echo "FAIL: could not set ro.product.device (got '$DEV') — cast receiver will not start" | tee -a "$OUT/provision_breadcrumb.txt"
   adb shell "grep -r '^ro.product.device=' /system/build.prop /product/build.prop /vendor/build.prop 2>/dev/null" || true
   exit 4
 fi
+echo "macapk confirmed" | tee -a "$OUT/provision_breadcrumb.txt"
 
 echo "== permissions + port reverse (runner <-> app cast server) =="
 adb shell pm grant me.champdev.weblock android.permission.POST_NOTIFICATIONS 2>/dev/null || true
