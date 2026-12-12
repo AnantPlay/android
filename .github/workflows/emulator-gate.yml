@@ -65,6 +65,15 @@ jobs:
           mkdir -p out
           sha256sum pr-apks/*.apk | tee out/apks_sha.txt
 
+      # The system image and emulator are ~1.5 GB: cache them so provision skips the download
+      - name: Cache Android emulator SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images
+            /usr/local/lib/android/sdk/emulator
+          key: avd-api33-google-apis-x86_64-v1
+
       - name: Provision the emulator (KVM, API 33, macapk device prop, adb reverse)
         run: |
           set -o pipefail
@@ -80,7 +89,7 @@ jobs:
             echo '```'
             tail -n 120 /tmp/provision.log 2>/dev/null || echo "no provision log"
             echo '```'
-            for f in out/kvm.txt out/sdkmanager.log out/disable_verity.txt out/remount.txt out/emulator.log; do
+            for f in out/kvm.txt out/sdkmanager.log out/avdmanager.log out/avd_list.txt out/disable_verity.txt out/remount.txt out/emulator.log out/provision_breadcrumb.txt; do
               if [ -f "$f" ]; then echo "### $f"; echo '```'; tail -n 60 "$f"; echo '```'; fi
             done
           } >> "$GITHUB_STEP_SUMMARY"

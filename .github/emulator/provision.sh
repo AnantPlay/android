@@ -42,7 +42,17 @@ echo "== AVD =="
 AVDMANAGER=$(dirname "$SDKMANAGER")/avdmanager
 [ -x "$AVDMANAGER" ] || AVDMANAGER=$(command -v avdmanager || true)
 [ -n "$AVDMANAGER" ] || { echo "FAIL: avdmanager not found"; exit 3; }
-echo no | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;google_apis;x86_64" -d pixel_4 --force > /dev/null
+printf 'no\nno\n' | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;google_apis;x86_64" -d pixel_4 --force \
+  > "$OUT/avdmanager.log" 2>&1 || { echo "FAIL: avdmanager create failed"; cat "$OUT/avdmanager.log"; exit 3; }
+cat "$OUT/avdmanager.log"
+"$AVDMANAGER" list avd > "$OUT/avd_list.txt" 2>&1 || true
+cat "$OUT/avd_list.txt"
+if [ ! -f "$HOME/.android/avd/ci.ini" ] && [ ! -d "$HOME/.android/avd/ci.avd" ]; then
+  echo "FAIL: AVD ci was not created under $HOME/.android/avd"
+  ls -la "$HOME/.android/avd" 2>/dev/null || echo "(no avd dir at all)"
+  exit 3
+fi
+echo "AVD ci created" | tee -a "$OUT/provision_breadcrumb.txt"
 
 echo "== boot =="
 EMULATOR="${ANDROID_HOME}/emulator/emulator"
