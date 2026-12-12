@@ -6,9 +6,16 @@
 #   S3      wrong-movie subtitle file: must never be confirmed or applied
 #   S4      music over a cut: no sync applies while music plays
 set -uo pipefail
-cd "$(dirname "$0")"
-OUT="${OUT:-out}"; export OUT
-APK_DIR="${APK_DIR:-pr-apks}"
+# This script cd's to its own directory (for ui.py), so OUT and APK_DIR must be made
+# absolute against the repo root — relative "out"/"pr-apks" silently resolved under
+# .github/emulator/ and the install glob never matched (app never installed).
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+case "${OUT:-}" in "") OUT="$ROOT/out" ;; /*) ;; *) OUT="$ROOT/$OUT" ;; esac
+export OUT
+case "${APK_DIR:-}" in "") APK_DIR="$ROOT/pr-apks" ;; /*) ;; *) APK_DIR="$ROOT/$APK_DIR" ;; esac
+mkdir -p "$OUT"
 ADB=adb
 PKG=me.champdev.weblock
 BASE=http://10.0.2.2:8099
