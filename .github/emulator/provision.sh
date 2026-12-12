@@ -133,8 +133,11 @@ adb shell settings put system user_rotation 0
 sleep 2
 echo "rotation probe written" | tee -a "$OUT/provision_breadcrumb.txt"
 
-echo "== permissions + port reverse (runner <-> app cast server) =="
+echo "== permissions + port forward (runner -> app cast server on the device) =="
 adb shell pm grant me.champdev.weblock android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-adb reverse tcp:8765 tcp:8765
-adb reverse --list
+# FORWARD (runner:8765 -> device:8765): the test curls the app's own Cast HTTP server.
+# The previous REVERSE redirected device-local 8765 to a runner port nothing listens on,
+# so every /play and /status request went nowhere.
+adb forward tcp:8765 tcp:8765
+adb forward --list
 echo "PROVISION OK"

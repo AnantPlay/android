@@ -53,23 +53,27 @@ find_and_tap() { # text, dumpname
 status_pos() { curl -s -m 5 http://127.0.0.1:8765/status | python3 -c "import json,sys;print(json.load(sys.stdin).get('pos',0))" 2>/dev/null || echo -1; }
 status_playing() { curl -s -m 5 http://127.0.0.1:8765/status | python3 -c "import json,sys;import sys as s;s.exit(0 if json.load(sys.stdin).get('playing') else 1)" 2>/dev/null; }
 
-cast_play() { # body-file, tag -> answers the Ask dialog if it appears
-  local f="$1" tag="$2" asked=0
+cast_play() { # body-file, tag -> posts the cast; answers the Ask dialog if it appears.
+  # Returns 0 when the POST to the app's /play succeeded. Sets CAST_ASKED=1 when the
+  # first-cast Ask dialog was on screen (only the FIRST cast from a new source asks;
+  # later casts from the same source are already accepted and show no dialog).
+  local f="$1" tag="$2"
+  CAST_ASKED=0
   curl -s -m 120 -X POST --data @"$f" http://127.0.0.1:8765/play > "$OUT/cast_$tag.json" &
   local cpid=$!
   for _ in $(seq 1 60); do
     if ! kill -0 $cpid 2>/dev/null; then break; fi     # no dialog: already trusted, POST returned
     dump "ask_$tag"
-    if hastext "ask_$tag" "Cast from"; then asked=1; break; fi
+    if hastext "ask_$tag" "Cast from"; then CAST_ASKED=1; break; fi
     sleep 0.5
   done
-  if [ "$asked" = 1 ]; then
+  if [ "$CAST_ASKED" = 1 ]; then
     shot "ask_$tag"
     taptext "Play" "ask_$tag" || true
   fi
   wait $cpid
-  echo "  cast $tag: $(cat "$OUT/cast_$tag.json") asked=$asked"
-  [ "$asked" = 1 ]
+  echo "  cast $tag: $(cat "$OUT/cast_$tag.json") asked=$CAST_ASKED"
+  [ -s "$OUT/cast_$tag.json" ]
 }
 
 wait_playing() {
@@ -81,9 +85,10 @@ wait_playing() {
   return 1
 }
 
-wait_pos() { # seconds
+wait_pos() { # seconds [max-attempts, default 300]
   local want=$(( $1 * 1000 ))
-  for _ in $(seq 1 300); do
+  local max="${2:-300}"
+  for _ in $(seq 1 "$max"); do
     local p; p=$(status_pos)
     [ "$p" -ge "$want" ] 2>/dev/null && return 0
     sleep 1
@@ -99,7 +104,7 @@ stop_bg()      { kill $LC_PID $POLL_PID 2>/dev/null; wait $LC_PID $POLL_PID 2>/d
 sample_subs() { # tag, times... -> subs_TAG.csv = actual_pos_seconds,shown_line
   local tag="$1"; shift
   for t in "$@"; do
-    wait_pos "$t" || true
+    wait_pos "$t" 60 || true    # bounded hard: 23 samples x 300 s outran the whole step once
     local pos; pos=$(status_pos)
     dump "${tag}_t${t}"; shot "${tag}_t${t}"
     local s; s=$(python3 ui.py sub "$OUT/${tag}_t${t}.xml")
@@ -220,7 +225,8 @@ hastext "title_page" "Shawshank"; check "title_page_loads" $?
 # ---------- Pass A: piecewise playback, measurement ----------
 mark "SECTION Pass A: piecewise"; echo "== Pass A: piecewise =="
 start_logcat s1a; start_poll s1a
-cast_play "$OUT/body_main.json" s1a; check "ask_dialog_plays" $?
+cast_play "$OUT/body_main.json" s1a; check "cast_posted_s1a" $?
+[ "$CAST_ASKED" = 1 ]; check "first_cast_shows_ask" $?
 wait_playing s1a; check "playing_started" $?
 wait_track s1a; check "subtitle_track_loaded" $?
 sample_subs s1a 30 60 90 120 140 160 180 210 240 270 290 310 330 360 390 420 440 460 480 510 540 570 590
@@ -230,7 +236,8 @@ stop_bg
 # ---------- Pass B: seek / pause / rotate / quality ----------
 mark "SECTION Pass B: interactions"; echo "== Pass B: interactions =="
 start_logcat s1b; start_poll s1b
-cast_play "$OUT/body_main.json" s1b; check "ask_dialog_replays" $?
+cast_play "$OUT/body_main.json" s1b; check "cast_posted_s1b" $?
+[ "$CAST_ASKED" = 0 ]; check "replay_skips_ask" $?
 wait_playing s1b; check "replay_started" $?
 wait_track s1b; check "replay_track_loaded" $?
 # engine settles from scratch on a new play: wait for the first map apply
@@ -320,7 +327,7 @@ stop_bg
 # ---------- S3: wrong-movie file never applied ----------
 mark "SECTION S3: wrong file"; echo "== S3: wrong file =="
 start_logcat s3; start_poll s3
-cast_play "$OUT/body_wrong.json" s3; check "wrong_ask_plays" $?
+cast_play "$OUT/body_wrong.json" s3; check "cast_posted_s3" $?
 wait_playing s3; check "wrong_playing" $?
 sample_subs s3 30 90 150 180
 stop_bg
@@ -328,7 +335,7 @@ stop_bg
 # ---------- S4: music over a cut: no applies while music plays ----------
 mark "SECTION S4: music"; echo "== S4: music =="
 start_logcat s4; start_poll s4
-cast_play "$OUT/body_music.json" s4; check "music_ask_plays" $?
+cast_play "$OUT/body_music.json" s4; check "cast_posted_s4" $?
 wait_playing s4; check "music_playing" $?
 sample_subs s4 30 90 140 170 200 230 260 300 340
 wait_pos 350 || true
