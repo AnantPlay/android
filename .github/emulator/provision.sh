@@ -36,8 +36,8 @@ yes | timeout 120 "$SDKMANAGER" --licenses > /dev/null || true
 timeout 180 "$SDKMANAGER" --list_installed > "$OUT/sdk_installed.txt" 2>/dev/null || true
 timeout 300 "$SDKMANAGER" --list 2>/dev/null | grep -oE "system-images;android-[0-9]+;android-tv;x86_64" | sort -uV > "$OUT/tv_images.txt" || true
 cat "$OUT/tv_images.txt" | tee -a "$OUT/provision_breadcrumb.txt"
-IMG=$(grep "android-33" "$OUT/tv_images.txt" | head -1)
-[ -n "$IMG" ] || IMG=$(tail -1 "$OUT/tv_images.txt")
+IMG=$(grep "android-33" "$OUT/tv_images.txt" | head -1 || true)
+[ -n "$IMG" ] || IMG=$(tail -1 "$OUT/tv_images.txt" || true)
 if [ -z "$IMG" ]; then
   echo "FAIL: no android-tv x86_64 system image in the repository"
   exit 3
