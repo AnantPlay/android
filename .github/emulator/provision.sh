@@ -32,7 +32,19 @@ fi
 echo "sdkmanager=$SDKMANAGER" | tee -a "$OUT/provision_breadcrumb.txt"
 [ -n "$SDKMANAGER" ] || { echo "FAIL: sdkmanager not found"; exit 3; }
 yes | timeout 120 "$SDKMANAGER" --licenses > /dev/null || true
-timeout 600 "$SDKMANAGER" "platform-tools" "emulator" "system-images;android-33;android-tv;x86_64" > "$OUT/sdkmanager.log" 2>&1 \
+# Discover the android-tv image id from the repo itself (API 33 preferred, else the newest)
+timeout 180 "$SDKMANAGER" --list_installed > "$OUT/sdk_installed.txt" 2>/dev/null || true
+timeout 300 "$SDKMANAGER" --list 2>/dev/null | grep -oE "system-images;android-[0-9]+;android-tv;x86_64" | sort -uV > "$OUT/tv_images.txt" || true
+cat "$OUT/tv_images.txt" | tee -a "$OUT/provision_breadcrumb.txt"
+IMG=$(grep "android-33" "$OUT/tv_images.txt" | head -1)
+[ -n "$IMG" ] || IMG=$(tail -1 "$OUT/tv_images.txt")
+if [ -z "$IMG" ]; then
+  echo "FAIL: no android-tv x86_64 system image in the repository"
+  exit 3
+fi
+echo "using image $IMG" | tee -a "$OUT/provision_breadcrumb.txt"
+echo "export CI_SYSTEM_IMAGE=$IMG" >> "$OUT/provision_env.sh"
+timeout 600 "$SDKMANAGER" "platform-tools" "emulator" "$IMG" > "$OUT/sdkmanager.log" 2>&1 \
   || { echo "FAIL: sdkmanager install failed/timed out"; tail -20 "$OUT/sdkmanager.log"; exit 3; }
 tail -3 "$OUT/sdkmanager.log"
 echo "sdk packages done $(date -u +%T)" | tee -a "$OUT/provision_breadcrumb.txt"
@@ -41,7 +53,7 @@ echo "== AVD =="
 AVDMANAGER=$(dirname "$SDKMANAGER")/avdmanager
 [ -x "$AVDMANAGER" ] || AVDMANAGER=$(command -v avdmanager || true)
 [ -n "$AVDMANAGER" ] || { echo "FAIL: avdmanager not found"; exit 3; }
-printf 'no\nno\n' | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;android-tv;x86_64" -d tv_720p --force \
+printf 'no\nno\n' | "$AVDMANAGER" create avd -n ci -k "$IMG" -d tv_720p --force \
   > "$OUT/avdmanager.log" 2>&1 || { echo "FAIL: avdmanager create failed"; cat "$OUT/avdmanager.log"; exit 3; }
 cat "$OUT/avdmanager.log"
 "$AVDMANAGER" list avd > "$OUT/avd_list.txt" 2>&1 || true
