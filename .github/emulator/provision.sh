@@ -1,0 +1,104 @@
+#!/bin/bash
+# Provision a headless API-33 x86_64 emulator on the GitHub runner (KVM), then make the
+# TV receiver (cast server) reachable: App.tv needs flavor=tv AND (TV mode | Build.DEVICE
+# == "macapk"). A phone image has a touchscreen and normal uiMode, so we set
+# ro.product.device=macapk the way the Mac runtime does — device-side test fixture only,
+# the APK under test is untouched.
+set -euo pipefail
+OUT="${OUT:-out}"; mkdir -p "$OUT"
+
+echo "== KVM =="
+if [ ! -e /dev/kvm ]; then
+  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --name-match=kvm
+fi
+ls -l /dev/kvm | tee "$OUT/kvm.txt"
+[ -w /dev/kvm ] || { echo "FAIL: /dev/kvm not writable"; exit 2; }
+
+echo "== SDK packages =="
+SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+yes | "$SDKMANAGER" --licenses > /dev/null || true
+"$SDKMANAGER" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64" > "$OUT/sdkmanager.log" 2>&1
+tail -3 "$OUT/sdkmanager.log"
+
+echo "== AVD =="
+AVDMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager"
+echo no | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;google_apis;x86_64" -d pixel_4 --force > /dev/null
+
+echo "== boot =="
+EMULATOR="${ANDROID_HOME}/emulator/emulator"
+nohup "$EMULATOR" -avd ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  -camera-back none -camera-front none > "$OUT/emulator.log" 2>&1 &
+echo $! > "$OUT/emulator.pid"
+export PATH="${ANDROID_HOME}/platform-tools:$PATH"
+adb wait-for-device
+for i in $(seq 1 180); do
+  b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+  [ "$b" = "1" ] && break
+  sleep 2
+done
+[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || { echo "FAIL: boot"; tail -30 "$OUT/emulator.log"; exit 3; }
+echo "booted in ~$((i*2))s"
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+
+echo "== force ro.product.device=macapk (TV receiver on a phone image) =="
+adb root > /dev/null 2>&1 || true
+sleep 2
+adb wait-for-device
+adb disable-verity > "$OUT/disable_verity.txt" 2>&1 || true
+cat "$OUT/disable_verity.txt"
+if grep -qi "reboot" "$OUT/disable_verity.txt"; then
+  adb reboot; adb wait-for-device
+  for i in $(seq 1 90); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    sleep 2
+  done
+  adb root > /dev/null 2>&1 || true; sleep 2; adb wait-for-device
+fi
+adb remount > "$OUT/remount.txt" 2>&1 || true
+cat "$OUT/remount.txt"
+force_prop() {
+  local f="$1"
+  adb remount > /dev/null 2>&1 || true
+  if adb shell "grep -q '^ro.product.device=' '$f' 2>/dev/null"; then
+    adb shell "sed -i 's/^ro\\.product\\.device=.*/ro.product.device=macapk/' '$f'" 2>&1 || true
+  else
+    adb shell "echo 'ro.product.device=macapk' >> '$f'" 2>&1 || true
+  fi
+  adb shell "grep '^ro.product.device=' '$f' 2>/dev/null || true"
+}
+force_prop /system/build.prop
+adb reboot
+adb wait-for-device
+for i in $(seq 1 90); do
+  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+  sleep 2
+done
+DEV=$(adb shell getprop ro.product.device | tr -d '\r')
+echo "ro.product.device=$DEV"
+if [ "$DEV" != "macapk" ]; then
+  echo "first attempt got '$DEV' — trying /product/build.prop"
+  adb root > /dev/null 2>&1 || true; sleep 2; adb wait-for-device
+  force_prop /product/build.prop
+  adb reboot; adb wait-for-device
+  for i in $(seq 1 90); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    sleep 2
+  done
+  DEV=$(adb shell getprop ro.product.device | tr -d '\r')
+  echo "ro.product.device=$DEV"
+fi
+if [ "$DEV" != "macapk" ]; then
+  echo "FAIL: could not set ro.product.device (got '$DEV') — cast receiver will not start"
+  adb shell "grep -r '^ro.product.device=' /system/build.prop /product/build.prop /vendor/build.prop 2>/dev/null" || true
+  exit 4
+fi
+
+echo "== permissions + port reverse (runner <-> app cast server) =="
+adb shell pm grant me.champdev.weblock android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+adb reverse tcp:8765 tcp:8765
+adb reverse --list
+echo "PROVISION OK"

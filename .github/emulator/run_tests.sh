@@ -1,0 +1,305 @@
+#!/bin/bash
+# In-emulator acceptance gate. Requires: provisioned device (provision.sh), media (make_media.sh),
+# serve.py running on the runner, adb reverse 8765 already set.
+#   Pass A  piecewise playback, measurement: apply timeline + subtitle samples
+#   Pass B  seek / pause / rotate / landscape persistence / quality switch
+#   S3      wrong-movie subtitle file: must never be confirmed or applied
+#   S4      music over a cut: no sync applies while music plays
+set -uo pipefail
+cd "$(dirname "$0")"
+OUT="${OUT:-out}"; export OUT
+APK_DIR="${APK_DIR:-pr-apks}"
+ADB=adb
+PKG=me.champdev.weblock
+BASE=http://10.0.2.2:8099
+PASS=(); FAIL=()
+check() { if [ "$2" = 0 ]; then PASS+=("$1"); echo "PASS  $1"; else FAIL+=("$1"); echo "FAIL  $1"; fi; }
+
+dump()  { $ADB shell uiautomator dump /sdcard/d.xml >/dev/null 2>&1 || true; $ADB pull /sdcard/d.xml "$OUT/$1.xml" >/dev/null 2>&1 || true; }
+shot()  { $ADB shell screencap -p /sdcard/s.png >/dev/null 2>&1 || true; $ADB pull /sdcard/s.png "$OUT/$1.png" >/dev/null 2>&1 || true; }
+hastext() { python3 ui.py has "$OUT/$1.xml" "$2" >/dev/null 2>&1; }
+taptext() { local xy; xy=$(python3 ui.py tap "$OUT/$2.xml" "$2") || return 1; $ADB shell input tap $xy; }
+
+SIZE=$($ADB shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)
+SW=${SIZE%x*}; SH=${SIZE#*x}
+up_scroll() { $ADB shell input swipe $((SW/2)) $((SH*3/4)) $((SW/2)) $((SH/4)) 300; }
+
+find_and_tap() { # text, dumpname
+  local t="$1" d="$2"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    dump "$d"
+    if hastext "$d" "$t"; then taptext "$t" "$d" && return 0; fi
+    up_scroll
+  done
+  echo "  could not find/tap: $t"
+  return 1
+}
+
+status_pos() { curl -s -m 5 http://127.0.0.1:8765/status | python3 -c "import json,sys;print(json.load(sys.stdin).get('pos',0))" 2>/dev/null || echo -1; }
+status_playing() { curl -s -m 5 http://127.0.0.1:8765/status | python3 -c "import json,sys;import sys as s;s.exit(0 if json.load(sys.stdin).get('playing') else 1)" 2>/dev/null; }
+
+cast_play() { # body-file, tag -> answers the Ask dialog if it appears
+  local f="$1" tag="$2" asked=0
+  curl -s -m 120 -X POST --data @"$f" http://127.0.0.1:8765/play > "$OUT/cast_$tag.json" &
+  local cpid=$!
+  for _ in $(seq 1 60); do
+    if ! kill -0 $cpid 2>/dev/null; then break; fi     # no dialog: already trusted, POST returned
+    dump "ask_$tag"
+    if hastext "ask_$tag" "Cast from"; then asked=1; break; fi
+    sleep 0.5
+  done
+  if [ "$asked" = 1 ]; then
+    shot "ask_$tag"
+    taptext "Play" "ask_$tag" || true
+  fi
+  wait $cpid
+  echo "  cast $tag: $(cat "$OUT/cast_$tag.json") asked=$asked"
+  [ "$asked" = 1 ]
+}
+
+wait_playing() {
+  for _ in $(seq 1 90); do
+    status_playing && return 0
+    sleep 1
+  done
+  echo "  never reached playing state"
+  return 1
+}
+
+wait_pos() { # seconds
+  local want=$(( $1 * 1000 ))
+  for _ in $(seq 1 300); do
+    local p; p=$(status_pos)
+    [ "$p" -ge "$want" ] 2>/dev/null && return 0
+    sleep 1
+  done
+  echo "  never reached pos $1s (at $(status_pos) ms)"
+  return 1
+}
+
+start_logcat() { $ADB logcat -c; $ADB logcat -s SubSync -v threadtime > "$OUT/logcat_$1.txt" 2>&1 & LC_PID=$!; }
+start_poll()   { python3 poll_status.py "$OUT/status_$1.csv" > /dev/null 2>&1 & POLL_PID=$!; }
+stop_bg()      { kill $LC_PID $POLL_PID 2>/dev/null; wait $LC_PID $POLL_PID 2>/dev/null; true; }
+
+sample_subs() { # tag, times... -> subs_TAG.csv = actual_pos_seconds,shown_line
+  local tag="$1"; shift
+  for t in "$@"; do
+    wait_pos "$t" || true
+    local pos; pos=$(status_pos)
+    dump "${tag}_t${t}"; shot "${tag}_t${t}"
+    local s; s=$(python3 ui.py sub "$OUT/${tag}_t${t}.xml")
+    echo "$(date +%s%3N),$((pos/1000)),$s" >> "$OUT/subs_${tag}.csv"
+    echo "  sample $tag @video ${pos}ms -> '${s}'"
+  done
+}
+
+wait_track() { # tag: subtitle fetched? chip label or the engine's scan line
+  local tag="$1"
+  $ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1   # wake controls from the top edge (never the seek bar)
+  for _ in $(seq 1 60); do
+    if grep -q "scan done\|map applied\|lined up" "$OUT/logcat_$tag.txt" 2>/dev/null; then return 0; fi
+    dump "${tag}_track"
+    if hastext "${tag}_track" "Subtitles ·" || hastext "${tag}_track" "Subtitles synced" || hastext "${tag}_track" "Syncing subtitles"; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# ---------- S0: installs, first launch, settings, title page ----------
+echo "== S0 setup =="
+ls -la "$APK_DIR"
+
+cat > "$OUT/body_main.json" <<EOF
+{"url":"$BASE/media/master.m3u8","subs":["$BASE/media/sin.srt"],"imdb":"tt9999999","pageTitle":"CI Test Film","title":"CI Test Film","name":"CI Test Film","site":"ci","from":"CI Phone","pageUrl":"$BASE/"}
+EOF
+cat > "$OUT/body_wrong.json" <<EOF
+{"url":"$BASE/media/master.m3u8","subs":["$BASE/media/wrong.srt"],"imdb":"tt9999999","pageTitle":"CI Test Film","title":"CI Test Film","name":"CI Test Film","site":"ci","from":"CI Phone","pageUrl":"$BASE/"}
+EOF
+cat > "$OUT/body_music.json" <<EOF
+{"url":"$BASE/media/music.mp4","subs":["$BASE/media/music.srt"],"imdb":"tt8888888","pageTitle":"CI Music Film","title":"CI Music Film","name":"CI Music Film","site":"ci","from":"CI Phone","pageUrl":"$BASE/"}
+EOF
+
+$ADB install -r "$APK_DIR"/AnantPlay-Android-*.apk > "$OUT/install_android.txt" 2>&1
+check "install_android_flavor" $?
+$ADB shell am start -n $PKG/.Home > /dev/null 2>&1
+sleep 8
+dump "smoke_home"; shot "smoke_home"
+hastext "smoke_home" "Home"; check "android_flavor_launches" $?
+
+$ADB install -r "$APK_DIR"/AnantPlay-TV-*.apk > "$OUT/install_tv.txt" 2>&1
+check "install_tv_flavor" $?
+$ADB shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+$ADB shell am force-stop $PKG
+$ADB shell am start -n $PKG/.Home > /dev/null 2>&1
+sleep 10
+dump "first_run"; shot "first_run"
+for t in Continue OK Skip "Got it"; do
+  if hastext "first_run" "$t"; then taptext "$t" "first_run" && sleep 2 && dump "first_run"; fi
+done
+shot "first_run_final"
+hastext "first_run" "Home"; check "tv_flavor_launches" $?
+
+# settings: WARP off (addon fetch must not be proxied), addon URL, auto subtitles Sinhala
+$ADB shell am start -a android.intent.action.VIEW -d "anantplay://settings" > /dev/null 2>&1
+sleep 3
+dump "settings_top"
+# WARP defaults ON: the row asks "Turn WARP off?" — if there is no confirm the tap silently
+# started a stopped WARP, so tap again to get the confirm and land in the OFF state.
+WARP_OK=1
+if find_and_tap "WARP" "settings_warp"; then
+  sleep 2; dump "warp_dialog"
+  if hastext "warp_dialog" "Turn off"; then
+    taptext "Turn off" "warp_dialog" && WARP_OK=0
+  else
+    if find_and_tap "WARP" "settings_warp2"; then
+      sleep 2; dump "warp_dialog2"
+      if hastext "warp_dialog2" "Turn off"; then taptext "Turn off" "warp_dialog2" && WARP_OK=0; fi
+    fi
+  fi
+fi
+check "warp_off" $WARP_OK
+sleep 2; dump "settings_after_warp"; shot "settings_after_warp"
+
+ADD_URL_OK=1
+if find_and_tap "Subtitle addon" "settings_addon"; then
+  sleep 2; dump "addon_dialog"
+  EDIT=$(python3 - "$OUT/addon_dialog.xml" <<'EOF'
+import re,sys,xml.etree.ElementTree as ET
+try: t=ET.parse(sys.argv[1])
+except Exception: sys.exit(1)
+for n in t.iter("node"):
+    if n.get("class","").endswith("EditText"):
+        m=re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n.get("bounds",""))
+        if m:
+            l,tp,r,b=map(int,m.groups()); print((l+r)//2,(tp+b)//2); break
+else: sys.exit(1)
+EOF
+)
+  if [ -n "$EDIT" ]; then
+    $ADB shell input tap $EDIT && sleep 1
+    $ADB shell input text "http://10.0.2.2:8099/addon" && sleep 1
+    dump "addon_dialog2"
+    if hastext "addon_dialog2" "OK"; then taptext "OK" "addon_dialog2" && ADD_URL_OK=0; fi
+  fi
+fi
+check "addon_url_set" $ADD_URL_OK
+sleep 2; dump "settings_after_addon"; shot "settings_after_addon"
+
+AUTO_OK=1
+if find_and_tap "Auto subtitles" "settings_auto"; then
+  sleep 2; dump "auto_dialog"
+  if hastext "auto_dialog" "Sinhala"; then taptext "Sinhala" "auto_dialog" && AUTO_OK=0; fi
+fi
+check "auto_subs_sinhala" $AUTO_OK
+sleep 2; dump "settings_final"; shot "settings_final"
+hastext "settings_final" "Sinhala"; check "settings_shows_sinhala" $?
+
+# title page (Cinemeta catalog over the network)
+$ADB shell am start -a android.intent.action.VIEW -d "anantplay://title/movie/tt0111161" > /dev/null 2>&1
+sleep 12
+dump "title_page"; shot "title_page"
+hastext "title_page" "Shawshank"; check "title_page_loads" $?
+
+# ---------- Pass A: piecewise playback, measurement ----------
+echo "== Pass A: piecewise =="
+start_logcat s1a; start_poll s1a
+cast_play "$OUT/body_main.json" s1a; check "ask_dialog_plays" $?
+wait_playing s1a; check "playing_started" $?
+wait_track s1a; check "subtitle_track_loaded" $?
+sample_subs s1a 30 60 90 120 140 160 180 210 240 270 290 310 330 360 390 420 440 460 480 510 540 570 590
+wait_pos 595 || true
+stop_bg
+
+# ---------- Pass B: seek / pause / rotate / quality ----------
+echo "== Pass B: interactions =="
+start_logcat s1b; start_poll s1b
+cast_play "$OUT/body_main.json" s1b; check "ask_dialog_replays" $?
+wait_playing s1b; check "replay_started" $?
+wait_track s1b; check "replay_track_loaded" $?
+# engine settles from scratch on a new play: wait for the first map apply
+APPLY1=1
+for _ in $(seq 1 120); do
+  grep -q "map applied" "$OUT/logcat_s1b.txt" 2>/dev/null && { APPLY1=0; break; }
+  sleep 1
+done
+check "fresh_play_map_apply" $APPLY1
+
+# seek to 330 s (inside the +40 segment)
+date +%s%3N > "$OUT/seek_wall_ms.txt"
+curl -s -m 10 "http://127.0.0.1:8765/do?a=seek&to=330000" > "$OUT/do_seek.json"
+sleep 8; wait_pos 330 || true
+sleep 15   # refit + re-apply after the seek
+dump "s1b_seek"; shot "s1b_seek"
+S=$(python3 ui.py sub "$OUT/s1b_seek.xml"); echo "  after seek: '$S'"
+[ -n "$S" ]; check "seek_subtitle_visible" $?
+
+# pause / resume: position must freeze
+P1=$(status_pos)
+curl -s -m 10 "http://127.0.0.1:8765/do?a=toggle" > /dev/null
+sleep 4
+P2=$(status_pos)
+sleep 3
+P3=$(status_pos)
+echo "  pause: $P1 -> $P2 -> $P3"
+{ [ "$P2" = "$P3" ] && [ "$P1" != "$P2" ]; }; check "pause_freezes_position" $?
+curl -s -m 10 "http://127.0.0.1:8765/do?a=toggle" > /dev/null
+sleep 4
+P4=$(status_pos)
+[ "$P4" -gt "$P3" ] 2>/dev/null; check "resume_continues" $?
+
+# rotate to landscape and back: subtitle must survive and stay tracked
+$ADB shell settings put system accelerometer_rotation 0
+$ADB shell settings put system user_rotation 1
+sleep 5
+dump "s1b_land"; shot "s1b_land"
+SL=$(python3 ui.py sub "$OUT/s1b_land.xml"); echo "  landscape sub: '$SL'"
+hastext "s1b_land" "Subtitles"; check "landscape_chip_present" $?
+$ADB shell settings put system user_rotation 0
+sleep 5
+dump "s1b_port"; shot "s1b_port"
+SP=$(python3 ui.py sub "$OUT/s1b_port.xml"); echo "  back-to-portrait sub: '$SP'"
+[ -n "$SP" ]; check "portrait_subtitle_present" $?
+
+# quality switch: tap the Quality chip, pick the variant that is NOT playing
+dump "s1b_quality_pre"
+PRE=$(python3 ui.py has "$OUT/s1b_quality_pre.xml" "Quality ·" || true)
+echo "  quality chip: '$PRE'"
+if echo "$PRE" | grep -q "360p"; then OTHER=720p; else OTHER=360p; fi
+taptext "Quality" "s1b_quality_pre"
+sleep 3; dump "s1b_quality_sheet"; shot "s1b_quality_sheet"
+QOK=1
+if hastext "s1b_quality_sheet" "$OTHER"; then taptext "$OTHER" "s1b_quality_sheet" && QOK=0; fi
+check "quality_sheet_tap" $QOK
+sleep 10
+status_playing; check "playing_after_quality" $?
+dump "s1b_final"; shot "s1b_final"
+hastext "s1b_final" "Subtitles synced" || hastext "s1b_final" "Subtitles ·"
+check "chip_label_not_off" $?
+SF=$(python3 ui.py sub "$OUT/s1b_final.xml"); echo "  after quality: '$SF'"
+[ -n "$SF" ]; check "subtitle_after_quality" $?
+curl -s -m 10 "http://127.0.0.1:8765/do?a=stop" > /dev/null
+stop_bg
+
+# ---------- S3: wrong-movie file never applied ----------
+echo "== S3: wrong file =="
+start_logcat s3; start_poll s3
+cast_play "$OUT/body_wrong.json" s3; check "wrong_ask_plays" $?
+wait_playing s3; check "wrong_playing" $?
+sample_subs s3 30 90 150 180
+stop_bg
+
+# ---------- S4: music over a cut: no applies while music plays ----------
+echo "== S4: music =="
+start_logcat s4; start_poll s4
+cast_play "$OUT/body_music.json" s4; check "music_ask_plays" $?
+wait_playing s4; check "music_playing" $?
+sample_subs s4 30 90 140 170 200 230 260 300 340
+wait_pos 350 || true
+stop_bg
+
+echo "== summary =="
+printf 'PASS %d / FAIL %d\n' "${#PASS[@]}" "${#FAIL[@]}" | tee "$OUT/run_summary.txt"
+for f in "${FAIL[@]}"; do echo "FAILED: $f" | tee -a "$OUT/run_summary.txt"; done
+[ "${#FAIL[@]}" -eq 0 ]
