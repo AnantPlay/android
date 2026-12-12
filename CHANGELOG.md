@@ -2,20 +2,18 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.31.0
+## 2.32.0
 
 ### ✨ New
-- **Watch on, by kind**: a title's sites sit under chips: *Best* (the sites that open this title's own page, and your favorites), then one per kind of site (all-in-one, one server, many servers, free with ads, archives...). Each site shows under one chip only, 10 at a time with **More** for the next 10, on compact cards.
-- **Full addresses on site cards**: the site's own address instead of its list name, so a site and its new address tell apart; a long one shrinks to fit. A `*` after it means the site has mirrors: hold OK on it to open one. On a title page, a mirror opens the title there, not its front page.
-- **One press plays**: OK (or a tap) on a site on a title page plays it, on a TV as on a phone, for series too; the site is remembered for Watch and the episodes.
-- **New and Popular on All**: the Movies and TV tabs with the All chip have a New row and a Popular row (the most watched of every language), then the full list, like a language's page.
-- **App links**: `anantplay://` links open any tab or page from other apps, launchers or a computer (for example `anantplay://movies?lang=Hindi`, `anantplay://title/movie/tt1375666`, `anantplay://search?q=batman`, `anantplay://sites/Movies`).
+- **Subtitles re-sync mid-film, on their own**: the auto-sync engine now checks every second and looks ahead of the playhead, so a subtitle file made for another cut of the film (a CAM print, a recap, missing scenes) is corrected within seconds of the mismatch showing — not minutes later, and without restarting the subtitles.
+- **A correction is a map, not one number**: the engine keeps a piecewise map of file time to video time, so different scenes can be off by different amounts (+40 s here, −40 s there) and each is corrected where it happens. The map is applied to the renderer on every frame: the picture keeps playing, the selected track stays selected, and the subtitle never blanks out to re-sync.
 
 ### 🔧 Changed
-- **AnantPlayer off now means off**: the site works on its own, as in a browser: no AnantPlayer button on the page, and the app no longer types the title, presses Play or picks episodes for you.
-- **Player on a phone**: the Quality button is back in the button row.
+- **Safer by default**: two agreeing checks (or both halves of what was heard) before any change, at most one change every 3 seconds, no corrections invented from music or silence, and an honest "not sure" instead of a guess. A wrong-movie file is still never applied.
+- **Manual Timing still works** on top of the automatic correction, and the remembered timing now stores the map and is re-checked against fresh evidence instead of being trusted forever.
+- **The frame-rate path is unchanged**: a file made for another frame rate still goes through the one-time stretch, as before.
+- **x86_64 emulators are supported**: the WARP helper is now also built for x86_64, so the app installs and runs on x86_64 Android emulators (previously ARM-only).
 
 ### 🐛 Fixed
-- **The IPTV tab kept redrawing** (and lagged) when no channel list was added.
-- **TV: the focused Watch button** lost its left edge.
-- **A title opened by its link alone** had no name.
+- **A remembered offset used to be re-applied forever** after the film itself changed; it is now re-validated on fresh evidence.
+- **The sync check used to back off** for up to two minutes after an unsure answer; the watch now continues every second.
