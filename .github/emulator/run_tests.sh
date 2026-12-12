@@ -249,7 +249,23 @@ sleep 4
 P4=$(status_pos)
 [ "$P4" -gt "$P3" ] 2>/dev/null; check "resume_continues" $?
 
-# rotate to landscape and back: subtitle must survive and stay tracked
+# rotate to landscape and back: the screen must actually rotate and the subtitle survive
+screen_orient() { # dumpfile -> landscape|portrait|unknown
+  python3 - "$1" <<'EOF'
+import sys, re, xml.etree.ElementTree as ET
+try:
+    t = ET.parse(sys.argv[1])
+except Exception:
+    print("unknown"); sys.exit()
+w = h = 0
+for n in t.iter("node"):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
+    if m:
+        l, tp, r, b = map(int, m.groups())
+        w, h = max(w, r), max(h, b)
+print("landscape" if w > h else ("portrait" if h > w else "unknown"))
+EOF
+}
 $ADB shell settings put system accelerometer_rotation 0
 $ADB shell settings put system user_rotation 1
 sleep 5
@@ -261,6 +277,10 @@ sleep 5
 dump "s1b_port"; shot "s1b_port"
 SP=$(python3 ui.py sub "$OUT/s1b_port.xml"); echo "  back-to-portrait sub: '$SP'"
 [ -n "$SP" ]; check "portrait_subtitle_present" $?
+O_LAND=$(screen_orient "$OUT/s1b_land.xml")
+O_PORT=$(screen_orient "$OUT/s1b_port.xml")
+echo "orientation: after user_rotation=1 -> $O_LAND; after user_rotation=0 -> $O_PORT" | tee "$OUT/rotation_evidence.txt"
+{ [ "$O_LAND" = "landscape" ] && [ "$O_PORT" = "portrait" ]; }; check "rotation_applies" $?
 
 # quality switch: tap the Quality chip, pick the variant that is NOT playing
 dump "s1b_quality_pre"
