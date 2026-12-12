@@ -2693,6 +2693,7 @@ public class PlayerActivity extends Activity {
         syncConf = conf;
         syncCues = null;
         scanMeter = null;
+        scanToMs = -1;   // the new file gets its own look-ahead window (a scan under way for the old one ends with it)
         syncRate = 1;
         syncTries = 0;
         syncFixed = false;
@@ -2737,21 +2738,34 @@ public class PlayerActivity extends Activity {
     String streamUa = "", streamUrl = "";
     SpeechMeter scanMeter;   // the sound fetched ahead for the file being lined up (AudioScan), merged with what has played
 
-    /** Fetches and measures 2.5 minutes of sound around the densest dialogue of the next 15 minutes, as fast as it comes; checks at once when done. */
+    /** Fetches and measures 2.5 minutes of sound around the densest dialogue of the next 15 minutes, as fast as it comes; checks at once when done.
+     *  v2.32 rolling: called again from the 1 s tick when the playhead is within 30 s of the window measured so far (scanToMs), so the
+     *  look-ahead keeps moving ahead of the playhead instead of running out mid-film. One scan at a time (scanBusy). */
     void scanAhead(MediaItem.SubtitleConfiguration conf, List<long[]> cues) {
         if (player == null || player.isCurrentMediaItemLive() || getIntent().hasExtra("mime")) return;   // live: nothing ahead to fetch
+        if (scanBusy) return;   // the rolling refetch waits for the scan under way
         long from = AudioScan.densest(cues, Math.max(0, player.getCurrentPosition() - 30000));
+        long to = from + 130000;
         SpeechMeter m = scanMeter = new SpeechMeter();
         String url = streamUrl;
         Map<String, String> h = new HashMap<>(streamHeaders);
         h.put("User-Agent", streamUa);   // the way the player asks, its User-Agent too: a CDN that refuses Java's own would refuse the scan
         String headers = new JSONObject(h).toString();
         boolean dash = getIntent().getBooleanExtra("dash", false);
+        scanBusy = true;
         App.io.execute(() -> {
             long t0 = android.os.SystemClock.elapsedRealtime();
-            boolean ok = AudioScan.scan(url, headers, dash, Math.max(0, from - 20000), from + 130000, m, () -> syncConf != conf || isFinishing());
+            boolean ok = AudioScan.scan(url, headers, dash, Math.max(0, from - 20000), to, m, () -> syncConf != conf || isFinishing());
             Log.i("SubSync", "scan " + (ok ? "done" : "not possible") + " in " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms, from " + from / 1000 + " s");
-            runOnUiThread(() -> { if (ok && syncConf == conf && Subs.delayMs == syncSet) { App.main.removeCallbacks(syncCheck); App.main.post(syncCheck); } });
+            runOnUiThread(() -> {
+                scanBusy = false;
+                if (syncConf != conf || Subs.delayMs != syncSet) return;   // another file took over: its own scan is due
+                if (ok) {
+                    scanToMs = to;   // rolling: the next stretch is due when the playhead is 30 s short of this one's end
+                    App.main.removeCallbacks(syncCheck);
+                    App.main.post(syncCheck);
+                } else scanToMs = (player == null ? 0 : player.getCurrentPosition()) + 60000;   // no look-ahead here: try again in 30 s of play, not every tick
+            });
         });
     }
 
@@ -2796,6 +2810,8 @@ public class PlayerActivity extends Activity {
     static final int SYNC_PAST_MS = 90_000, SYNC_AHEAD_MS = 150_000;
     long syncNextFitAt = 0;   // the playhead the next fit waits for (the last fit's + 2 s)
     long syncLastFitPos = -1;   // where the last fit ran: a seek back past it makes the next fit due at once
+    long scanToMs = -1;   // v2.32 rolling look-ahead: the current scan's end; the next stretch is measured when the playhead is 30 s short of it
+    boolean scanBusy;   // at most one look-ahead scan in flight (the rolling refetch waits its turn)
 
     final Runnable syncCheck = new Runnable() {
         @Override public void run() {
@@ -2803,6 +2819,10 @@ public class PlayerActivity extends Activity {
             if (player == null || isFinishing() || syncCues == null || Subs.delayMs != syncSet) return;
             if (syncBusy) { syncAgain = true; return; }   // one check at a time: this one runs when the one under way is back
             long pos = player.getCurrentPosition();
+            // v2.32 rolling look-ahead: the scan measures the next ~2.5 min around the densest dialogue; when
+            // the playhead enters its last 30 s, the NEXT stretch is measured too (one scan at a time), so a
+            // cut further ahead is fitted before its first wrong cue displays — design §2.1.4.
+            if (!scanBusy && scanToMs > 0 && pos > scanToMs - 30000) scanAhead(syncConf, syncCues);
             // Throttle: fit at most every 2 s of playhead (a paused or buffering player keeps its
             // last fit, so it does not refit the same spot every tick) — except after a seek back
             // past where the last fit ran: that spot must be re-fitted at once, not in minutes.
