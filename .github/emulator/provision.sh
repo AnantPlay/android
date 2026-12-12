@@ -70,6 +70,11 @@ echo "AVD ci created at $AVD_PATH (ANDROID_AVD_HOME=$ANDROID_AVD_HOME)" | tee -a
 echo "export ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$OUT/provision_env.sh"
 
 echo "== boot =="
+# The android-tv image has ro.adb.secure=1: the emulator pre-authorizes the host key that
+# exists when it starts, so generate it BEFORE booting the guest or every adb call is
+# "device unauthorized".
+adb start-server
+ls -la "$HOME/.android/adbkey" "$HOME/.android/adbkey.pub" 2>&1 | tee -a "$OUT/provision_breadcrumb.txt"
 # ANDROID_AVD_HOME was exported above (XDG vs legacy path mismatch)
 echo "booting with ANDROID_AVD_HOME=${ANDROID_AVD_HOME:-<default>}" | tee -a "$OUT/provision_breadcrumb.txt"
 EMULATOR="${ANDROID_HOME}/emulator/emulator"
@@ -83,6 +88,26 @@ if ! kill -0 "$(cat "$OUT/emulator.pid")" 2>/dev/null; then
 fi
 echo "emulator started, waiting for adb" | tee -a "$OUT/provision_breadcrumb.txt"
 timeout 180 adb wait-for-device || { echo "FAIL: no adb device within 180s"; adb devices; tail -30 "$OUT/emulator.log"; exit 4; }
+# wait-for-device succeeds on an unauthorized device too: require full authorization
+STATE=""
+for i in $(seq 1 45); do
+  STATE=$(adb devices | awk '$1 ~ /^emulator/ {print $2; exit}')
+  [ "$STATE" = "device" ] && break
+  sleep 2
+done
+echo "adb state after boot: '$STATE'" | tee -a "$OUT/provision_breadcrumb.txt"
+if [ "$STATE" != "device" ]; then
+  adb kill-server; adb start-server; sleep 5
+  for i in $(seq 1 30); do
+    STATE=$(adb devices | awk '$1 ~ /^emulator/ {print $2; exit}')
+    [ "$STATE" = "device" ] && break
+    sleep 2
+  done
+  echo "adb state after server restart: '$STATE'" | tee -a "$OUT/provision_breadcrumb.txt"
+fi
+if [ "$STATE" != "device" ]; then
+  echo "FAIL: adb state is '$STATE' (not device)"; adb devices; exit 4
+fi
 for i in $(seq 1 180); do
   b=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
   [ "$b" = "1" ] && break
