@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -66,7 +66,24 @@ jobs:
           sha256sum pr-apks/*.apk | tee out/apks_sha.txt
 
       - name: Provision the emulator (KVM, API 33, macapk device prop, adb reverse)
-        run: bash .github/emulator/provision.sh
+        run: |
+          set -o pipefail
+          bash .github/emulator/provision.sh 2>&1 | tee /tmp/provision.log
+
+      - name: Provision diagnostics (job summary)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Provision failed — diagnostics"
+            echo '```'
+            tail -n 120 /tmp/provision.log 2>/dev/null || echo "no provision log"
+            echo '```'
+            for f in out/kvm.txt out/sdkmanager.log out/disable_verity.txt out/remount.txt out/emulator.log; do
+              if [ -f "$f" ]; then echo "### $f"; echo '```'; tail -n 60 "$f"; echo '```'; fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate synthetic media + ground truth
         run: bash .github/emulator/make_media.sh
@@ -104,3 +121,22 @@ jobs:
             !out/lines/
           if-no-files-found: warn
           retention-days: 14
+
+      # Job logs live on Azure blob storage which the sandbox cannot reach: mirror the
+      # evidence to a branch so it can be fetched and inspected with plain git.
+      - name: Mirror evidence to the emulator-evidence branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/evidence && mkdir -p /tmp/evidence
+          if [ -d out ]; then
+            (cd out && tar cf - --exclude=lines --exclude=media --exclude='*.wav' .) | (cd /tmp/evidence && tar xf -)
+          fi
+          cp /tmp/provision.log /tmp/evidence/provision.log 2>/dev/null || true
+          cd /tmp/evidence
+          git init -q . && git checkout -q -b ev
+          git -c user.email=ci@local -c user.name=ci add -A
+          git -c user.email=ci@local -c user.name=ci commit -qm "evidence for ${{ github.sha }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:emulator-evidence

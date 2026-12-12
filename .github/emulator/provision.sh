@@ -6,6 +6,8 @@
 # the APK under test is untouched.
 set -euo pipefail
 OUT="${OUT:-out}"; mkdir -p "$OUT"
+echo "breadcrumb: start OUT=$OUT ANDROID_HOME=${ANDROID_HOME:-<unset>} pwd=$(pwd)" | tee "$OUT/provision_breadcrumb.txt"
+command -v adb >/dev/null || export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
 echo "== KVM =="
 if [ ! -e /dev/kvm ]; then
@@ -14,16 +16,30 @@ if [ ! -e /dev/kvm ]; then
   sudo udevadm trigger --name-match=kvm
 fi
 ls -l /dev/kvm | tee "$OUT/kvm.txt"
+if [ ! -w /dev/kvm ]; then
+  sudo chmod 666 /dev/kvm || true
+fi
+ls -l /dev/kvm | tee -a "$OUT/kvm.txt"
 [ -w /dev/kvm ] || { echo "FAIL: /dev/kvm not writable"; exit 2; }
 
 echo "== SDK packages =="
 SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+if [ ! -x "$SDKMANAGER" ]; then
+  SDKMANAGER=$(find "${ANDROID_HOME:-/nonexistent}" -name sdkmanager -type f 2>/dev/null | head -1 || true)
+fi
+if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
+  SDKMANAGER=$(command -v sdkmanager || true)
+fi
+echo "sdkmanager=$SDKMANAGER" | tee -a "$OUT/provision_breadcrumb.txt"
+[ -n "$SDKMANAGER" ] || { echo "FAIL: sdkmanager not found"; exit 3; }
 yes | "$SDKMANAGER" --licenses > /dev/null || true
 "$SDKMANAGER" "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64" > "$OUT/sdkmanager.log" 2>&1
 tail -3 "$OUT/sdkmanager.log"
 
 echo "== AVD =="
-AVDMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager"
+AVDMANAGER=$(dirname "$SDKMANAGER")/avdmanager
+[ -x "$AVDMANAGER" ] || AVDMANAGER=$(command -v avdmanager || true)
+[ -n "$AVDMANAGER" ] || { echo "FAIL: avdmanager not found"; exit 3; }
 echo no | "$AVDMANAGER" create avd -n ci -k "system-images;android-33;google_apis;x86_64" -d pixel_4 --force > /dev/null
 
 echo "== boot =="
