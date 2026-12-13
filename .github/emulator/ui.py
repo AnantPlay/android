@@ -30,6 +30,8 @@ def main():
         path, want = sys.argv[2], sys.argv[3]
         best, best_area = None, None
         exact, exact_area = None, None
+        tier1, tier1_area = None, None   # exact equality
+        tier2, tier2_area = None, None   # prefix
         for n in nodes(path):
             text = n.get("text") or ""
             if want not in text:
@@ -38,12 +40,17 @@ def main():
             if not b:
                 continue
             area = (b[2] - b[0]) * (b[3] - b[1])
-            if text.strip() == want or text.strip().startswith(want):   # sheet item beats a chip label
-                if exact is None or area < exact_area:
-                    exact, exact_area = b, area
+            s = text.strip()
+            if s == want:
+                if tier1 is None or area < tier1_area:
+                    tier1, tier1_area = b, area
+            elif s.startswith(want):   # sheet item beats a chip label
+                if tier2 is None or area < tier2_area:
+                    tier2, tier2_area = b, area
             if best is None or area < best_area:
                 best, best_area = b, area
-        chosen = exact or best
+        # exact beats prefix beats substring: "WARP" must not land on the smaller "WARP DNS" row
+        chosen = tier1 or tier2 or best
         if chosen is None:
             sys.exit(1)
         l, t, r, b = chosen

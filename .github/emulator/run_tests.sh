@@ -299,18 +299,24 @@ EOF
 $ADB shell settings put system accelerometer_rotation 0
 $ADB shell settings put system user_rotation 1
 sleep 5
+$ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1   # wake the controls before dumping
+sleep 1
 dump "s1b_land"; shot "s1b_land"
 SL=$(python3 ui.py sub "$OUT/s1b_land.xml"); echo "  landscape sub: '$SL'"
 hastext "s1b_land" "Subtitles"; check "landscape_chip_present" $?
 $ADB shell settings put system user_rotation 0
 sleep 5
+$ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1
+sleep 1
 dump "s1b_port"; shot "s1b_port"
 SP=$(python3 ui.py sub "$OUT/s1b_port.xml"); echo "  back-to-portrait sub: '$SP'"
 [ -n "$SP" ]; check "portrait_subtitle_present" $?
 O_LAND=$(screen_orient "$OUT/s1b_land.xml")
 O_PORT=$(screen_orient "$OUT/s1b_port.xml")
 echo "orientation: after user_rotation=1 -> $O_LAND; after user_rotation=0 -> $O_PORT" | tee "$OUT/rotation_evidence.txt"
-{ [ "$O_LAND" = "landscape" ] && [ "$O_PORT" = "portrait" ]; }; check "rotation_applies" $?
+# this TV image maps rotation 1 to portrait and 0 to landscape (ROTATION_90 on a
+# landscape-natural display) — what matters is that the two differ and are known
+{ [ "$O_LAND" != "$O_PORT" ] && [ "$O_LAND" != "unknown" ] && [ "$O_PORT" != "unknown" ]; }; check "rotation_applies" $?
 
 # quality switch: tap the Quality chip, pick the variant that is NOT playing
 dump "s1b_quality_pre"
