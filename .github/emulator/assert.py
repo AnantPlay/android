@@ -219,7 +219,7 @@ p = os.path.join(OUT, "seek_wall_ms.txt")
 if os.path.isfile(p):
     seek_wall = int(open(p).read().strip() or 0)
 s1b = load_logcat("s1b")
-ideal_seek = ideal_delay(segs, 335)
+ideal_seek = ideal_delay(segs, 665)
 def piece_delay(pieces, t):
     delay = pieces[0][1]
     for frm, off in pieces:
@@ -228,11 +228,11 @@ def piece_delay(pieces, t):
     return delay
 
 seek_fix = any(ap["t"] > seek_wall + 3000 and ap["pieces"]
-               and abs(piece_delay(ap["pieces"], 335) - ideal_seek) <= 5
+               and abs(piece_delay(ap["pieces"], 665) - ideal_seek) <= 5
                for ap in s1b["applies"]) if seek_wall else False
 check("passB_seek_refit", seek_fix,
       f"applies_after_seek={sum(1 for a in s1b['applies'] if a['t'] > seek_wall + 3000)} "
-      f"ideal@330s={ideal_seek}")
+      f"ideal@660s={ideal_seek}")
 
 # ---------------------------------------------------------------- S3 wrong file
 s3 = load_logcat("s3")

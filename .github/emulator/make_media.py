@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Synthetic test media for the emulator gate.
 
-Main film (600 s): video segments with cuts like the Ramayana twin —
-  [0,150) d=0 | [150,300) d=-40 (40 s skipped at 150) | [300,450) d=+40 (80 s replay at 300)
-  | [450,600) d=+30 (10 s skipped at 450)
+Main film (1200 s): video segments with cuts like the Ramayana twin —
+  [0,300) d=0 | [300,600) d=-40 (40 s skipped at 300) | [600,900) d=+40 (80 s replay at 600)
+  | [900,1200) d=+30 (10 s skipped at 900)
+Segments are 300 s on purpose: the engine's fit window is [pos-90s, pos+150s] (240 s), so a
+segment shorter than that can never be seen clean — sharp stays ~3 ("not sure") and no
+correction confirms (the 150 s layout produced exactly that in the gate).
 tau(v)=v+off is the story played at video position v; delay d = -off. Cues stay story-linear
 in the .srt; espeak dialogue is placed at the VIDEO spans (replays play the line twice).
 Music film (360 s): cut at 150 s hidden inside music [150,240).
@@ -32,9 +35,9 @@ def story_cues(dur_ms, seed):
     return out
 
 
-MAIN_SEGS = [(0, 150_000, 0), (150_000, 300_000, 40_000),
-             (300_000, 450_000, -40_000), (450_000, 600_000, -30_000)]
-MAIN_DUR = 600_000
+MAIN_SEGS = [(0, 300_000, 0), (300_000, 600_000, 40_000),
+             (600_000, 900_000, -40_000), (900_000, 1_200_000, -30_000)]
+MAIN_DUR = 1_200_000
 MUSIC_SEGS = [(0, 150_000, 0), (150_000, 360_000, 40_000)]
 MUSIC_DUR = 360_000
 
@@ -115,12 +118,12 @@ def wav_write(path, pcm):
 
 
 # ---------- main film ----------
-main_cues = story_cues(580_000, 42)
+main_cues = story_cues(1_180_000, 42)
 spans = [video_spans(c, MAIN_SEGS) for c in main_cues]
 wav_write(os.path.join(MEDIA, "main_speech.wav"), place(main_cues, spans, MAIN_DUR, "m"))
 write_srt(os.path.join(MEDIA, "sin.srt"), main_cues)
 
-wrong = story_cues(580_000, 99)
+wrong = story_cues(1_180_000, 99)
 wrong = [(a + 90_000, b + 90_000) for a, b in wrong]
 write_srt(os.path.join(MEDIA, "wrong.srt"), wrong)
 
@@ -132,11 +135,11 @@ wav_write(os.path.join(MEDIA, "music_speech.wav"),
 write_srt(os.path.join(MEDIA, "music.srt"), music_cues)
 
 gt = {
-    "main": {"dur_s": 600, "cuts_s": [150, 300, 450],
+    "main": {"dur_s": 1200, "cuts_s": [300, 600, 900],
              "segs": [[a // 1000, b // 1000, -(o // 1000)] for a, b, o in MAIN_SEGS],
              "cues": [[a // 1000, b // 1000] for a, b in main_cues]},
     "music": {"dur_s": 360, "music_s": [150, 240], "cut_s": 150, "ideal_after": -40},
-    "wrong": {"dur_s": 600},
+    "wrong": {"dur_s": 1200},
 }
 with open(os.path.join(OUT, "ground_truth.json"), "w") as f:
     json.dump(gt, f, indent=1)

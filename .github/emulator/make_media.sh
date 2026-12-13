@@ -16,8 +16,8 @@ echo "== ffmpeg: main film HLS (360p + 720p) =="
 FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 [ -f "$FONT" ] || FONT=$(fc-match -f '%{file}' sans 2>/dev/null || echo "")
 DT="drawtext=fontfile=${FONT}:text='%{pts\\:hms}':x=10:y=10:fontcolor=white:box=1:boxcolor=black@0.5"
-ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=854x480:rate=24:duration=600" \
-  -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=600" \
+ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=854x480:rate=24:duration=1200" \
+  -f lavfi -i "testsrc2=size=1280x720:rate=24:duration=1200" \
   -i "$OUT/media/main_speech.wav" \
   -filter_complex "[0:v]scale=640:360,${DT}:fontsize=36[v0];[1:v]${DT}:fontsize=48[v1]" \
   -map "[v0]" -map 2:a -map "[v1]" -map 2:a \

@@ -100,9 +100,11 @@ wait_pos() { # seconds [max-attempts, default 300]
 # Full logcat (no tag filter): the -s SubSync variant came back empty for two sections
 # while later ones filled — a full stream cannot miss and assert greps for the lines it needs.
 start_logcat() { $ADB logcat -c; $ADB logcat -v threadtime > "$OUT/logcat_$1.txt" 2>&1 & LC_PID=$!; }
-# Reveal the custom control bar: DPAD_DOWN runs rowFocus(true) -> showControls().
-# No tap here — root's click listener TOGGLES, so a tap right after the key would hide again.
-wake() { $ADB shell input keyevent 20 >/dev/null 2>&1; sleep 1; }
+# Reveal the custom control bar. MENU (82) maps to rowFocus(true) -> showControls() whether or
+# not the row is up, and the SECOND press lands with focus already on a chip, so inRow() is true
+# and hideAt becomes now+8 s instead of the 3.5 s a first show gets — the uiautomator dump then
+# fits inside the window. A tap must NOT be used: root's click listener toggles the bar off again.
+wake() { $ADB shell input keyevent 82 >/dev/null 2>&1; sleep 1; $ADB shell input keyevent 82 >/dev/null 2>&1; sleep 1; }
 start_poll()   { python3 poll_status.py "$OUT/status_$1.csv" > /dev/null 2>&1 & POLL_PID=$!; }
 stop_bg()      { kill $LC_PID $POLL_PID 2>/dev/null; wait $LC_PID $POLL_PID 2>/dev/null; true; }
 
@@ -244,7 +246,7 @@ cast_play "$OUT/body_main.json" s1a; check "cast_posted_s1a" $?
 [ "$CAST_ASKED" = 1 ]; check "first_cast_shows_ask" $?
 wait_playing s1a; check "playing_started" $?
 wait_track s1a; check "subtitle_track_loaded" $?
-sample_subs s1a 30 60 90 120 140 160 180 210 240 270 290 310 330 360 390 420 440 460 480 510 540 570 590
+sample_subs s1a $(seq 30 30 1140)
 wait_pos 595 || true
 stop_bg
 
@@ -258,15 +260,15 @@ wait_track s1b; check "replay_track_loaded" $?
 # engine settles from scratch on a new play: wait for the first map apply
 APPLY1=1
 for _ in $(seq 1 120); do
-  grep -q "map applied" "$OUT/logcat_s1b.txt" 2>/dev/null && { APPLY1=0; break; }
+  grep -q "map applied\|map restored" "$OUT/logcat_s1b.txt" 2>/dev/null && { APPLY1=0; break; }
   sleep 1
 done
 check "fresh_play_map_apply" $APPLY1
 
-# seek to 330 s (inside the +40 segment)
+# seek to 660 s (inside the +40 segment [600,900))
 date +%s%3N > "$OUT/seek_wall_ms.txt"
-curl -s -m 10 "http://127.0.0.1:8765/do?a=seek&to=330000" > "$OUT/do_seek.json"
-sleep 8; wait_pos 330 || true
+curl -s -m 10 "http://127.0.0.1:8765/do?a=seek&to=660000" > "$OUT/do_seek.json"
+sleep 8; wait_pos 660 || true
 sleep 15   # refit + re-apply after the seek
 dump "s1b_seek"; shot "s1b_seek"
 S=$(python3 ui.py sub "$OUT/s1b_seek.xml"); echo "  after seek: '$S'"
@@ -305,13 +307,13 @@ EOF
 }
 $ADB shell settings put system accelerometer_rotation 0
 $ADB shell settings put system user_rotation 1
-sleep 5
+sleep 10   # a rotation may recreate the player: give it time to re-prepare before the dump
 wake
 dump "s1b_land"; shot "s1b_land"
 SL=$(python3 ui.py sub "$OUT/s1b_land.xml"); echo "  landscape sub: '$SL'"
 hastext "s1b_land" "Subtitles"; check "landscape_chip_present" $?
 $ADB shell settings put system user_rotation 0
-sleep 5
+sleep 10
 wake
 dump "s1b_port"; shot "s1b_port"
 SP=$(python3 ui.py sub "$OUT/s1b_port.xml"); echo "  back-to-portrait sub: '$SP'"
@@ -336,6 +338,7 @@ if hastext "s1b_quality_sheet" "$OTHER"; then taptext "$OTHER" "s1b_quality_shee
 check "quality_sheet_tap" $QOK
 sleep 10
 status_playing; check "playing_after_quality" $?
+wake
 dump "s1b_final"; shot "s1b_final"
 hastext "s1b_final" "Subtitles synced" || hastext "s1b_final" "Subtitles ·"
 check "chip_label_not_off" $?

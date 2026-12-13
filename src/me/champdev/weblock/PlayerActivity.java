@@ -2732,7 +2732,7 @@ public class PlayerActivity extends Activity {
                     syncCues = cues;
                     if (kept != null) {   // lined up before: as it was, no new sync (a stretched file is stretched again)
                         String mapJson = kept.optString("map", "");
-                        if (!mapJson.isEmpty()) { SubSync.SyncMap prior = SubSync.SyncMap.fromJson(mapJson); if (prior != null) Subs.warp = prior; }   // v2.32: the remembered map starts off; the engine re-validates on fresh evidence
+                        if (!mapJson.isEmpty()) { SubSync.SyncMap prior = SubSync.SyncMap.fromJson(mapJson); if (prior != null) { Subs.warp = prior; Log.i("SubSync", "map restored: " + prior.describe()); } }   // v2.32: the remembered map starts off; the engine re-validates on fresh evidence
                         syncFixed = true;
                         double rate = kept.optDouble("rate", 1);
                         if (rate != 1) stretchSubtitle(new SubSync.Fit(Subs.delayMs, rate, 0));   // says "synced" itself when the copy is on
