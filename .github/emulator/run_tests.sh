@@ -97,7 +97,10 @@ wait_pos() { # seconds [max-attempts, default 300]
   return 1
 }
 
-start_logcat() { $ADB logcat -c; $ADB logcat -s SubSync -v threadtime > "$OUT/logcat_$1.txt" 2>&1 & LC_PID=$!; }
+# Full logcat (no tag filter): the -s SubSync variant came back empty for two sections
+# while later ones filled — a full stream cannot miss and assert greps for the lines it needs.
+start_logcat() { $ADB logcat -c; $ADB logcat -v threadtime > "$OUT/logcat_$1.txt" 2>&1 & LC_PID=$!; }
+wake() { $ADB shell input keyevent 20 >/dev/null 2>&1; $ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1; sleep 1; }
 start_poll()   { python3 poll_status.py "$OUT/status_$1.csv" > /dev/null 2>&1 & POLL_PID=$!; }
 stop_bg()      { kill $LC_PID $POLL_PID 2>/dev/null; wait $LC_PID $POLL_PID 2>/dev/null; true; }
 
@@ -115,7 +118,7 @@ sample_subs() { # tag, times... -> subs_TAG.csv = actual_pos_seconds,shown_line
 
 wait_track() { # tag: subtitle fetched? chip label or the engine's scan line
   local tag="$1"
-  $ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1   # wake controls from the top edge (never the seek bar)
+  wake   # controls hidden when idle: keyevent + top-edge tap reveal the chip row
   for _ in $(seq 1 60); do
     if grep -q "scan done\|map applied\|lined up" "$OUT/logcat_$tag.txt" 2>/dev/null; then return 0; fi
     dump "${tag}_track"
@@ -301,15 +304,13 @@ EOF
 $ADB shell settings put system accelerometer_rotation 0
 $ADB shell settings put system user_rotation 1
 sleep 5
-$ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1   # wake the controls before dumping
-sleep 1
+wake
 dump "s1b_land"; shot "s1b_land"
 SL=$(python3 ui.py sub "$OUT/s1b_land.xml"); echo "  landscape sub: '$SL'"
 hastext "s1b_land" "Subtitles"; check "landscape_chip_present" $?
 $ADB shell settings put system user_rotation 0
 sleep 5
-$ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1
-sleep 1
+wake
 dump "s1b_port"; shot "s1b_port"
 SP=$(python3 ui.py sub "$OUT/s1b_port.xml"); echo "  back-to-portrait sub: '$SP'"
 [ -n "$SP" ]; check "portrait_subtitle_present" $?
@@ -321,6 +322,7 @@ echo "orientation: after user_rotation=1 -> $O_LAND; after user_rotation=0 -> $O
 { [ "$O_LAND" != "$O_PORT" ] && [ "$O_LAND" != "unknown" ] && [ "$O_PORT" != "unknown" ]; }; check "rotation_applies" $?
 
 # quality switch: tap the Quality chip, pick the variant that is NOT playing
+wake
 dump "s1b_quality_pre"
 PRE=$(python3 ui.py has "$OUT/s1b_quality_pre.xml" "Quality ·" || true)
 echo "  quality chip: '$PRE'"
