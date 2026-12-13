@@ -33,7 +33,7 @@ dump()  {
 shot()  { timeout 30 $ADB shell screencap -p /sdcard/s.png >/dev/null 2>&1 || true; $ADB pull /sdcard/s.png "$OUT/$1.png" >/dev/null 2>&1 || true; }
 mark()  { echo "$(date +%H:%M:%S) $*" >> "$OUT/test_breadcrumb.txt"; }
 hastext() { python3 ui.py has "$OUT/$1.xml" "$2" >/dev/null 2>&1; }
-taptext() { local xy; xy=$(python3 ui.py tap "$OUT/$2.xml" "$2") || return 1; $ADB shell input tap $xy; }
+taptext() { local xy; xy=$(python3 ui.py tap "$OUT/$2.xml" "$1") || return 1; $ADB shell input tap $xy; }
 
 SIZE=$(timeout 20 $ADB shell wm size | tr -d '\r' | grep -o '[0-9]*x[0-9]*' | tail -1)
 SW=${SIZE%x*}; SH=${SIZE#*x}

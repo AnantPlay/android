@@ -112,7 +112,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           export APK_DIR=pr-apks
           # -k so a hung adb/uiautomator child cannot outlive the step (bash defers TERM while waiting)
-          timeout -k 20 3300 bash .github/emulator/run_tests.sh
+          timeout -k 20 3900 bash .github/emulator/run_tests.sh
 
       - name: Assert evidence (gates)
         run: python3 .github/emulator/assert.py

@@ -261,6 +261,15 @@ need_files = ["smoke_home.png", "title_page.png", "settings_final.png", "ask_s1a
 missing = [f for f in need_files if not os.path.isfile(os.path.join(OUT, f))]
 check("screenshots_present", not missing, f"missing={missing}")
 
+# rotation must have actually changed orientation (evidence file from run_tests.sh)
+rot = os.path.join(OUT, "rotation_evidence.txt")
+if os.path.isfile(rot):
+    txt = open(rot, errors="replace").read()
+    check("rotation_changes_orientation",
+          "portrait" in txt and "landscape" in txt, txt.strip())
+else:
+    check("rotation_changes_orientation", False, "rotation_evidence.txt missing")
+
 summary = os.path.join(OUT, "run_summary.txt")
 if os.path.isfile(summary):
     for line in open(summary):
