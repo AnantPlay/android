@@ -100,7 +100,9 @@ wait_pos() { # seconds [max-attempts, default 300]
 # Full logcat (no tag filter): the -s SubSync variant came back empty for two sections
 # while later ones filled — a full stream cannot miss and assert greps for the lines it needs.
 start_logcat() { $ADB logcat -c; $ADB logcat -v threadtime > "$OUT/logcat_$1.txt" 2>&1 & LC_PID=$!; }
-wake() { $ADB shell input keyevent 20 >/dev/null 2>&1; $ADB shell input tap $((SW/2)) $((SH*3/100)) >/dev/null 2>&1; sleep 1; }
+# Reveal the custom control bar: DPAD_DOWN runs rowFocus(true) -> showControls().
+# No tap here — root's click listener TOGGLES, so a tap right after the key would hide again.
+wake() { $ADB shell input keyevent 20 >/dev/null 2>&1; sleep 1; }
 start_poll()   { python3 poll_status.py "$OUT/status_$1.csv" > /dev/null 2>&1 & POLL_PID=$!; }
 stop_bg()      { kill $LC_PID $POLL_PID 2>/dev/null; wait $LC_PID $POLL_PID 2>/dev/null; true; }
 
@@ -118,9 +120,9 @@ sample_subs() { # tag, times... -> subs_TAG.csv = actual_pos_seconds,shown_line
 
 wait_track() { # tag: subtitle fetched? chip label or the engine's scan line
   local tag="$1"
-  wake   # controls hidden when idle: keyevent + top-edge tap reveal the chip row
   for _ in $(seq 1 60); do
-    if grep -q "scan done\|map applied\|lined up" "$OUT/logcat_$tag.txt" 2>/dev/null; then return 0; fi
+    if grep -q "scan done\|map applied\|lined up\|startSync" "$OUT/logcat_$tag.txt" 2>/dev/null; then return 0; fi
+    wake   # every iteration: the bar hides itself after 3.5 s
     dump "${tag}_track"
     if hastext "${tag}_track" "Subtitles ·" || hastext "${tag}_track" "Subtitles synced" || hastext "${tag}_track" "Syncing subtitles"; then
       return 0

@@ -2513,7 +2513,7 @@ public class PlayerActivity extends Activity {
 
     /** At the start: the file picked for this video before; else, with Auto subtitles on, the stream's own track or OpenSubtitles' first file in your language. */
     void autoSubs() {
-        if (!canSearchSubs()) return;
+        if (!canSearchSubs()) { Log.i("SubSync", "autoSubs: canSearchSubs false"); return; }
         Subs.Sub kept = null;
         JSONObject track = null;
         for (String k : subKeys(true)) {
@@ -2526,7 +2526,7 @@ public class PlayerActivity extends Activity {
             for (String k : subKeys(false)) Subs.rememberTrack(k, track.optString("lang"), track.optString("label"), track.optInt("index"));
             if (restoreTrack(track)) return;
         }
-        if (!Subs.auto()) return;
+        if (!Subs.auto()) { Log.i("SubSync", "autoSubs: auto off"); return; }
         String lang = Subs.preferred(), want = androidx.media3.common.util.Util.normalizeLanguageCode(lang);
         for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
             if (g.getType() != C.TRACK_TYPE_TEXT) continue;
@@ -2536,9 +2536,14 @@ public class PlayerActivity extends Activity {
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                     .addOverride(new TrackSelectionOverride(g.getMediaTrackGroup(), t)).build());
                 say(App.t(R.string.player_subs_lang, Subs.language(lang)));
+                // v2.32 fix: a track of the stream that comes on here must start the engine like every
+                // other way a subtitle is shown — without this the file displays but is never lined up
+                syncFor(g.getTrackFormat(t));
+                Log.i("SubSync", "autoSubs: stream track selected lang=" + l);
                 return;
             }
         }
+        Log.i("SubSync", "autoSubs: findSubs " + lang);
         findSubs(lang, found -> addSubtitle(found.get(0)), false);   // the most downloaded file in your language
     }
 
@@ -2692,11 +2697,13 @@ public class PlayerActivity extends Activity {
     void syncFor(androidx.media3.common.Format f) {
         MediaItem.SubtitleConfiguration on = null;
         for (MediaItem.SubtitleConfiguration c : subList) if (f != null && c.label != null && c.label.equals(f.label)) on = c;
+        Log.i("SubSync", "syncFor f=" + (f == null ? "null" : f.label) + " on=" + (on == null ? "null" : on.uri));
         if (on == null) { syncConf = null; syncCues = null; App.main.removeCallbacks(syncCheck); }
         else if (on != syncConf) startSync(on);
     }
 
     void startSync(MediaItem.SubtitleConfiguration conf) {
+        Log.i("SubSync", "startSync " + (conf == null ? "null" : conf.uri) + " id=" + (conf == null ? "" : conf.id));
         syncConf = conf;
         syncCues = null;
         scanMeter = null;
