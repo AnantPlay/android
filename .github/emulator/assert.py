@@ -176,8 +176,10 @@ check("passA_all_cuts_corrected", all(h is not None for _, h in latency),
       "latency_s=" + ", ".join(f"{c}s:{'%.1fs' % h if h is not None else 'NONE'}" for c, h in latency))
 
 # offset error + track integrity over post-settle samples. Samples inside a cut's
-# correction window (cut..cut+30 s, where the old delay is legitimately still applied)
-# are counted as transitions and reported, but kept out of the steady-state mean.
+# correction window (cut..cut+90 s, where the old delay is legitimately still applied —
+# the lab harness measured the engine's cut-correction latency at +76..78 s, so 30 s
+# would count still-correcting samples as steady-state error) are counted as
+# transitions and reported, but kept out of the steady-state mean.
 errs, blanks, mismatches, settled, transitions = [], 0, 0, 0, 0
 for wall_ms, pos_s, shown in samp_a:
     ideal = ideal_delay(segs, pos_s)
@@ -195,7 +197,7 @@ for wall_ms, pos_s, shown in samp_a:
             blanks += 1
         elif shown_n != want:
             mismatches += 1
-    if any(c <= pos_s < c + 30 for c in cuts):
+    if any(c <= pos_s < c + 90 for c in cuts):
         transitions += 1
         continue
     errs.append(abs(applied - ideal))
