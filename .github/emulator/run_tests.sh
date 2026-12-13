@@ -217,8 +217,10 @@ sleep 2; dump "settings_after_addon"; shot "settings_after_addon"
 
 AUTO_OK=1
 if find_and_tap "Auto subtitles" "settings_auto"; then
-  sleep 2; dump "auto_dialog"
-  if hastext "auto_dialog" "Sinhala"; then taptext "Sinhala" "auto_dialog" && AUTO_OK=0; fi
+  sleep 2
+  # The language list is alphabetical and long: Sinhala is below the fold —
+  # find_and_tap dumps, scrolls and taps until it appears.
+  if find_and_tap "Sinhala" "auto_dialog"; then AUTO_OK=0; fi
 fi
 check "auto_subs_sinhala" $AUTO_OK
 sleep 2; dump "settings_final"; shot "settings_final"
