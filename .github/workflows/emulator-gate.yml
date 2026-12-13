@@ -1,0 +1,159 @@
+name: emulator-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      OUT: out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Wait for the Build workflow's apk check on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "head sha: $SHA"
+          for i in $(seq 1 120); do
+            R=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=apk&per_page=10" \
+              --jq '[.check_runs[] | select(.status=="completed")] as $d
+                    | if (.check_runs|length)==0 then "none"
+                      elif ($d|length)==0 then "running"
+                      elif ($d|map(.conclusion)|index("success")) then "success"
+                      elif ($d|map(.conclusion)|index("failure")) then "fail"
+                      else "running" end' 2>/dev/null || echo none)
+            echo "attempt $i: apk check = $R"
+            case "$R" in
+              success) break ;;
+              fail) echo "Build apk check failed on $SHA"; exit 1 ;;
+            esac
+            if [ "$i" = 120 ]; then echo "timed out waiting for Build"; exit 1; fi
+            sleep 20
+          done
+
+      - name: Download the PR APK artifact from that run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          CRID=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=apk&per_page=10" \
+            --jq '[.check_runs[] | select(.status=="completed" and .conclusion=="success")][0].id')
+          URL=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$CRID" --jq .details_url)
+          RUN_ID=$(echo "$URL" | grep -o 'runs/[0-9]*' | head -1 | cut -d/ -f2)
+          echo "run id: $RUN_ID (from $URL)"
+          gh run download "$RUN_ID" -n apks -D pr-apks -R "$GITHUB_REPOSITORY"
+          ls -la pr-apks
+          mkdir -p out
+          sha256sum pr-apks/*.apk | tee out/apks_sha.txt
+
+      # The system image and emulator are ~1.5 GB: cache them so provision skips the download
+      - name: Cache Android emulator SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images
+            /usr/local/lib/android/sdk/emulator
+          key: avd-api33-android-tv-x86_64-v1
+
+      - name: Provision the emulator (KVM, API 33, macapk device prop, adb reverse)
+        run: |
+          set -o pipefail
+          bash .github/emulator/provision.sh 2>&1 | tee /tmp/provision.log
+
+      - name: Provision diagnostics (job summary)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Provision failed — diagnostics"
+            echo '```'
+            tail -n 120 /tmp/provision.log 2>/dev/null || echo "no provision log"
+            echo '```'
+            for f in out/kvm.txt out/sdkmanager.log out/avdmanager.log out/avd_list.txt out/rotation_probe.txt out/emulator.log out/provision_breadcrumb.txt; do
+              if [ -f "$f" ]; then echo "### $f"; echo '```'; tail -n 60 "$f"; echo '```'; fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate synthetic media + ground truth
+        run: bash .github/emulator/make_media.sh
+
+      - name: Start the test server (media + subtitle addon mock)
+        run: |
+          mkdir -p out
+          nohup python3 .github/emulator/serve.py 8099 > out/server_stdout.log 2>&1 &
+          echo $! > out/server.pid
+          sleep 1
+          curl -sf http://127.0.0.1:8099/addon/manifest.json
+          echo " server up"
+
+      - name: Run the in-emulator acceptance tests
+        continue-on-error: true
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export APK_DIR=pr-apks
+          # -k so a hung adb/uiautomator child cannot outlive the step (bash defers TERM while waiting)
+          timeout -k 20 3900 bash .github/emulator/run_tests.sh
+
+      - name: Assert evidence (gates)
+        run: python3 .github/emulator/assert.py
+
+      - name: Show results
+        if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cat out/results.txt 2>/dev/null || echo "no results.txt"
+          # hang/crash forensics for the evidence branch
+          timeout 30 adb exec-out screencap -p > out/final_screen.png 2>/dev/null || true
+          timeout 30 adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|Hist #|mResumed" | head -15 > out/final_activity.txt || true
+          echo "--- test breadcrumb ---"
+          cat out/test_breadcrumb.txt 2>/dev/null || echo "(none)"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-evidence
+          path: |
+            out/
+            !out/lines/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Job logs live on Azure blob storage which the sandbox cannot reach: mirror the
+      # evidence to a branch so it can be fetched and inspected with plain git.
+      - name: Mirror evidence to the emulator-evidence branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/evidence && mkdir -p /tmp/evidence
+          if [ -d out ]; then
+            (cd out && tar cf - --exclude=lines --exclude=media --exclude='*.wav' .) | (cd /tmp/evidence && tar xf -)
+          fi
+          cp /tmp/provision.log /tmp/evidence/provision.log 2>/dev/null || true
+          cd /tmp/evidence
+          git init -q . && git checkout -q -b ev
+          git -c user.email=ci@local -c user.name=ci add -A
+          git -c user.email=ci@local -c user.name=ci commit -qm "evidence for ${{ github.sha }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:emulator-evidence
