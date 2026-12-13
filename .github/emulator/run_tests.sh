@@ -165,6 +165,10 @@ hastext "first_run" "Home"; check "tv_flavor_launches" $?
 timeout 60 $ADB shell am start -a android.intent.action.VIEW -d "anantplay://settings" > /dev/null 2>&1
 sleep 3
 dump "settings_top"
+# Sections are collapsed by default ("+" headings hide their rows from uiautomator too):
+# expand Connection for WARP, and Player for the subtitle rows.
+find_and_tap "Connection" "settings_conn" || true
+sleep 1
 # WARP defaults ON: the row asks "Turn WARP off?" — if there is no confirm the tap silently
 # started a stopped WARP, so tap again to get the confirm and land in the OFF state.
 WARP_OK=1
@@ -181,6 +185,10 @@ if find_and_tap "WARP" "settings_warp"; then
 fi
 check "warp_off" $WARP_OK
 sleep 2; dump "settings_after_warp"; shot "settings_after_warp"
+
+# Subtitle addon / Auto subtitles rows live under the Player section — expand it first.
+find_and_tap "Player" "settings_player" || true
+sleep 1
 
 ADD_URL_OK=1
 if find_and_tap "Subtitle addon" "settings_addon"; then

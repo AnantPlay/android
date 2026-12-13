@@ -1,8 +1,13 @@
 #!/bin/bash
 # Synthetic test media for the emulator gate (see make_media.py for the film model).
+# OUT must be the REPO ROOT's out/ — serve.py (started from the repo root) serves
+# out/media, so a script-local out/ made every media request 404.
 set -euo pipefail
-cd "$(dirname "$0")"
-OUT="${OUT:-out}"; export OUT
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+case "${OUT:-}" in "") OUT="$ROOT/out" ;; /*) ;; *) OUT="$ROOT/$OUT" ;; esac
+export OUT
 command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
 command -v espeak-ng >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng; }
 python3 make_media.py
