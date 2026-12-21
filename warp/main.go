@@ -72,6 +72,20 @@ func main() {
 
 	addDNS(os.Getenv("WARP_DNS")) // DNS servers the user typed in Settings (their ISP's, from the router), asked first
 
+	if region := os.Getenv("WARP_OPERA"); region != "" { // test: Opera's browser proxies instead of WARP
+		d, err := opera(region)
+		if err != nil {
+			fail(err.Error())
+		}
+		info, err := exitInfo(d.DialContext)
+		if err != nil {
+			fail("opera: " + err.Error())
+		}
+		log(info)
+		serve(d.DialContext)
+		return
+	}
+
 	path := filepath.Join(os.Args[1], "warp.json")
 	acc, err := load(path)
 	if err != nil {
@@ -90,13 +104,18 @@ func main() {
 		save(path, acc)
 	}
 
+	serve(tnet.DialContext)
+}
+
+// serve answers the app's proxy requests, every connection made with dial (through WARP, or the test's Opera route).
+func serve(dial func(ctx context.Context, network, addr string) (net.Conn, error)) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		fail(err.Error())
 	}
 	fmt.Printf("READY %d\n", ln.Addr().(*net.TCPAddr).Port)
-	tr := &http.Transport{DialContext: tnet.DialContext, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}
-	http.Serve(ln, &proxy{tnet: tnet, rp: &httputil.ReverseProxy{Director: func(*http.Request) {}, Transport: tr, FlushInterval: -1}})
+	tr := &http.Transport{DialContext: dial, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second}
+	http.Serve(ln, &proxy{dial: dial, rp: &httputil.ReverseProxy{Director: func(*http.Request) {}, Transport: tr, FlushInterval: -1}})
 }
 
 func fail(msg string) {
@@ -308,7 +327,7 @@ func log(msg string) {
 }
 
 type proxy struct {
-	tnet *netstack.Net
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	rp   *httputil.ReverseProxy
 }
 
@@ -318,7 +337,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	remote, err := p.tnet.DialContext(ctx, "tcp", r.Host)
+	remote, err := p.dial(ctx, "tcp", r.Host)
 	cancel()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)

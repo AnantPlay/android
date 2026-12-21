@@ -20,6 +20,9 @@
     <string name="web_reload">إعادة التحميل</string>
     <string name="web_play_native">التشغيل في AnantPlayer</string>
     <string name="web_native_auto">AnantPlayer: تلقائي (يتحوّل عند بدء الفيديو)</string>
+    <string name="player_mode_auto">تلقائي: ينتقل الفيديو إلى AnantPlayer من تلقاء نفسه</string>
+    <string name="player_mode_manual">يدوي: يشغّله الموقع؛ اضغط زر AnantPlayer لنقله</string>
+    <string name="player_mode_off">متوقف: يعمل الموقع وحده</string>
     <string name="web_native_off">AnantPlayer: معطّل</string>
     <string name="web_native_off_toast">تم إيقاف AnantPlayer</string>
     <string name="web_native_on_toast">تم تشغيل AnantPlayer</string>

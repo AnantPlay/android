@@ -120,6 +120,18 @@ public class SnifferTest {
         same.s.handedOff(same.s.best());
         check("nothing new since: still the stream handed over", same.s.lastSeen().url, "https://cdn.a/hls/s1e1.m3u8");
 
+        // A decoy playlist (one clip repeated for an hour, served to grabbers) is never handed over; real ones are
+        String seg = "#EXTINF:10.0,\nhttps://site.example/decoy/clip.m2ts\n#EXT-X-DISCONTINUITY\n";
+        check("one address repeated is a decoy", Sniffer.decoy("#EXTM3U\n#EXT-X-TARGETDURATION:10\n" + seg + seg + seg + seg), true);
+        check("a normal playlist is not", Sniffer.decoy("#EXTM3U\n#EXTINF:6,\nseg1.ts\n#EXTINF:6,\nseg2.ts\n#EXTINF:6,\nseg3.ts\n"), false);
+        check("one file cut by byte ranges is not", Sniffer.decoy("#EXTM3U\n#EXTINF:6,\n#EXT-X-BYTERANGE:100@0\nall.ts\n#EXTINF:6,\n#EXT-X-BYTERANGE:100@100\nall.ts\n#EXTINF:6,\n#EXT-X-BYTERANGE:100@200\nall.ts\n"), false);
+        check("a master playlist is not", Sniffer.decoy("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n720.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\n720.m3u8\n"), false);
+
+        // A whole film sent as a picture (".png", but the page's video player asks for it in byte ranges) is probed like an .mp4
+        check("a video-player range request for a .png", Sniffer.maybeMovie("https://cdn.x/m/abc.png", java.util.Collections.singletonMap("Range", "bytes=0-")), true);
+        check("a picture on the page is not", Sniffer.maybeMovie("https://cdn.x/m/abc.png", java.util.Collections.singletonMap("Accept", "image/avif,image/webp,*/*")), false);
+        check("an .mp4 always is", Sniffer.maybeMovie("https://cdn.x/v/film.mp4", null), true);
+
         System.out.println(fails == 0 ? "all passed" : fails + " failed");
         if (fails > 0) System.exit(1);
     }

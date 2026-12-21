@@ -61,19 +61,27 @@ final class Scripts {
     }
 
     private static boolean download() {
+        // A scripts/keep file keeps the scripts on disk as they are: a frame.js under test, put there with run-as on a debuggable
+        // build, which a normal build installed over it keeps using (it starts much faster). Nothing else ever writes that file.
+        // It goes once the published scripts are the same as the kept ones: the test is out, updates come down again
+        boolean keep = file("keep").exists(), published = true;
         String base = base();
-        if (base.isEmpty()) return false;
+        if (base.isEmpty()) return keep && ready();
         File dir = file("x").getParentFile();
         if (!dir.isDirectory() && !dir.mkdirs()) return false;
         for (String n : NAMES) {
             try {
                 String text = Iptv.download(base + n);
+                if (keep) { published &= text.equals(get(n)); continue; }
                 if (text.trim().isEmpty() || text.trim().startsWith("<") || text.equals(get(n))) continue;
                 File tmp = new File(dir, n + ".tmp");
                 try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
                 tmp.renameTo(file(n));
-            } catch (IOException ignored) { }
+            } catch (IOException e) {
+                published = false;
+            }
         }
+        if (keep && published) file("keep").delete();
         return ready();
     }
 }

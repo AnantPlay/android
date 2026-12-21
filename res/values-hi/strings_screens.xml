@@ -20,6 +20,9 @@
     <string name="web_reload">रीलोड करें</string>
     <string name="web_play_native">AnantPlayer में चलाएँ</string>
     <string name="web_native_auto">AnantPlayer: ऑटो (वीडियो शुरू होते ही बदल जाता है)</string>
+    <string name="player_mode_auto">ऑटो: वीडियो अपने-आप AnantPlayer में चला जाता है</string>
+    <string name="player_mode_manual">मैनुअल: साइट ही चलाती है; ले जाने के लिए AnantPlayer बटन दबाएं</string>
+    <string name="player_mode_off">बंद: साइट अपने-आप चलती है</string>
     <string name="web_native_off">AnantPlayer: बंद</string>
     <string name="web_native_off_toast">AnantPlayer बंद</string>
     <string name="web_native_on_toast">AnantPlayer चालू</string>

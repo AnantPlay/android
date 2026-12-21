@@ -126,6 +126,8 @@ public class WebActivity extends Activity {
     View fullscreen;
     WebChromeClient.CustomViewCallback fullscreenCb;
     String spatnav;
+    volatile boolean pageKeys;   // the page takes the remote's arrows and OK itself (AnantPlay.keys), until the next page starts
+    volatile boolean ownPlayer;  // the page plays its videos best itself (AnantPlay.ownPlayer: X): Manual there, until the next page starts
     Pointer pointer;
     final Sniffer sniffer = new Sniffer(this::onSeen, this::onStream);
     boolean resumed;
@@ -298,6 +300,8 @@ public class WebActivity extends Activity {
         }
     };
 
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(App.language(base)); }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         active = this;
@@ -402,6 +406,7 @@ public class WebActivity extends Activity {
             @Override public View target() { return fullscreen != null ? fullscreen : web; }
             @Override public WebView web() { return web; }
             @Override public boolean deliver(KeyEvent e) { return WebActivity.super.dispatchKeyEvent(e); }
+            @Override public boolean pageKeys() { return pageKeys; }
             @Override public boolean tapAt(float x, float y) {
                 if (urlBar == null || fullscreen != null) return false;
                 int[] at = new int[2];
@@ -435,6 +440,7 @@ public class WebActivity extends Activity {
         // Look like plain Chrome so sites don't block the embedded browser
         s.setUserAgentString(App.tv && adultSite ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"   // 18+ sites on a TV: their desktop pages
             : s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
+        chromeHints(s, App.tv && adultSite);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
         web.setWebViewClient(new WebViewClient() {
@@ -464,7 +470,7 @@ public class WebActivity extends Activity {
                 return light() && !App.mac ? lighter(r.getUrl(), r.getRequestHeaders()) : null;
             }
 
-            @Override public void onPageStarted(WebView v, String url, Bitmap f) { mainNavAt = SystemClock.uptimeMillis(); pageError = false; }
+            @Override public void onPageStarted(WebView v, String url, Bitmap f) { mainNavAt = SystemClock.uptimeMillis(); pageError = false; pageKeys = false; ownPlayer = false; }
 
             @Override public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
                 mainNavAt = SystemClock.uptimeMillis();
@@ -559,11 +565,54 @@ public class WebActivity extends Activity {
     }
 
     /**
-     * AnantPlayer on (Settings): the app drives the page (types the title in its search, presses Play and episodes, reads its servers)
-     * and moves its video over, with the AnantPlayer button. Off: the page is the site's alone, as in a browser: none of that.
+     * AnantPlayer (Settings): "auto" = the app drives the page (types the title in its search, presses Play and episodes, accepts its
+     * boxes, reads its servers) and moves its video over by itself; "manual" = it drives the page the same, but the video stays in
+     * the site's player and the AnantPlayer button moves it over when pressed; "off" = the page is the site's alone, as in a browser.
+     * Before the three modes there was one switch ("native"), and older versions still read and write only that one, so both are
+     * kept in step: "native" off is Off whatever "playerMode" says (an older version, or the player's "Use the site's player",
+     * turned it off), and "native" on is the mode picked here, Auto when none was (before this version, or an older one turned
+     * it back on after Off).
      */
+    static String playerMode() {
+        if (!App.prefs.getBoolean("native", true)) return "off";
+        String m = App.prefs.getString("playerMode", "auto");
+        return "manual".equals(m) ? m : "auto";
+    }
+
+    static void setPlayerMode(String mode) {
+        App.prefs.edit().putString("playerMode", mode).putBoolean("native", !"off".equals(mode)).apply();
+    }
+
     static boolean drives() {
-        return App.prefs.getBoolean("native", true);
+        return !"off".equals(playerMode());
+    }
+
+    /** Moves the page's video to AnantPlayer by itself (mode "auto"); "manual" leaves that to the button. */
+    static boolean handsOver() {
+        return "auto".equals(playerMode());
+    }
+
+    static final String[] PLAYER_MODES = {"auto", "manual", "off"};
+
+    static String playerModeLabel(String mode) {
+        return App.t("auto".equals(mode) ? R.string.player_mode_auto : "manual".equals(mode) ? R.string.player_mode_manual : R.string.player_mode_off);
+    }
+
+    /** Auto, Manual or Off: the short name, for the Settings value and the page menu. */
+    static String modeName(String mode) {
+        return App.t("auto".equals(mode) ? R.string.home_player_auto : "manual".equals(mode) ? R.string.home_player_manual : R.string.home_off);
+    }
+
+    /** The three modes to pick from; `then` runs after a pick. */
+    static void pickPlayerMode(android.app.Activity a, Runnable then) {
+        String[] names = new String[PLAYER_MODES.length];
+        for (int i = 0; i < names.length; i++) names[i] = playerModeLabel(PLAYER_MODES[i]);
+        new android.app.AlertDialog.Builder(a).setTitle(App.t(R.string.home_native_player))
+            .setSingleChoiceItems(names, java.util.Arrays.asList(PLAYER_MODES).indexOf(playerMode()), (d, i) -> {
+                setPlayerMode(PLAYER_MODES[i]);
+                d.dismiss();
+                if (then != null) then.run();
+            }).show();
     }
 
     // Sites fill in the poster (og:image) a few seconds after the title, so look twice
@@ -590,6 +639,7 @@ public class WebActivity extends Activity {
         if (!resumed || isFinishing()) return;
         Sniffer.Hit hit = sniffer.best();
         if (!drives()) { hideOpening(); return; }   // the site's own player keeps it, and no AnantPlayer button
+        if (!handsOver() || ownPlayer) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }   // manual (or a site that plays its own best, X): it keeps playing there; the button moves it over
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
@@ -603,6 +653,24 @@ public class WebActivity extends Activity {
     final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); };
 
     // ---- Light pages (Settings, Sites): the heavy things a site loads that nobody watches ----
+
+    /**
+     * The client hints say what the user agent says: Chrome, not "Android WebView" (and Linux desktop with the desktop one), and no
+     * header naming the app. A browser that contradicts itself gets Cloudflare's check again and again, and some players refuse it.
+     */
+    static void chromeHints(WebSettings s, boolean desktop) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
+            androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, Collections.emptySet());
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return;
+        androidx.webkit.UserAgentMetadata m = androidx.webkit.WebSettingsCompat.getUserAgentMetadata(s);
+        List<androidx.webkit.UserAgentMetadata.BrandVersion> brands = new ArrayList<>();
+        for (androidx.webkit.UserAgentMetadata.BrandVersion b : m.getBrandVersionList())
+            brands.add(!"Android WebView".equals(b.getBrand()) ? b : new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                .setBrand("Google Chrome").setMajorVersion(b.getMajorVersion()).setFullVersion(b.getFullVersion()).build());
+        androidx.webkit.UserAgentMetadata.Builder out = new androidx.webkit.UserAgentMetadata.Builder(m).setBrandVersionList(brands);
+        if (desktop) out.setPlatform("Linux").setPlatformVersion("").setMobile(false).setModel("");
+        androidx.webkit.WebSettingsCompat.setUserAgentMetadata(s, out.build());
+    }
 
     static boolean light() {
         return App.prefs.getBoolean("lightPages", true);
@@ -1027,6 +1095,16 @@ public class WebActivity extends Activity {
             return App.prefs.getBoolean("cleanvideo", true);
         }
 
+        /** frame.js, on a site whose own player is the one to use (X's viewer): AnantPlayer acts as Manual on it, whatever Settings say. */
+        @JavascriptInterface public void ownPlayer() {
+            ownPlayer = true;
+        }
+
+        /** spatnav.js, while a site's own video viewer is open (X's): the arrows and OK go to it, not to the cursor. */
+        @JavascriptInterface public void keys(boolean on) {
+            pageKeys = on;
+        }
+
         // Pointer mode: the page's remote-control highlight stays off
         @JavascriptInterface public boolean pointer() {
             return pointer != null && pointer.on;
@@ -1136,13 +1214,12 @@ public class WebActivity extends Activity {
         items.add(App.t(R.string.web_reload));
         acts.add(web::reload);
         if (sniffer.has()) { items.add(App.t(R.string.web_play_native)); acts.add(this::playNative); }
-        boolean nat = App.prefs.getBoolean("native", true);
-        items.add(App.t(nat ? R.string.web_native_auto : R.string.web_native_off));
-        acts.add(() -> {
-            App.prefs.edit().putBoolean("native", !nat).apply();
-            if (nat) web.evaluateJavascript("var c=document.getElementById('fp-native');c&&c.remove()", null);
-            toast(App.t(nat ? R.string.web_native_off_toast : R.string.web_native_on_toast));
-        });
+        items.add(App.t(R.string.home_native_player) + ": " + modeName(playerMode()));
+        acts.add(() -> pickPlayerMode(this, () -> {
+            if (!drives()) web.evaluateJavascript("var c=document.getElementById('fp-native');c&&c.remove()", null);
+            else if (sniffer.has()) web.evaluateJavascript(CHIP, null);
+            toast(App.t(R.string.home_native_player) + ": " + modeName(playerMode()));
+        }));
         items.add(App.t(off ? R.string.web_use_warp : R.string.web_no_warp, key));
         acts.add(() -> { Warp.setBypassed(key, !off); Warp.route(off, web::reload); toast(App.t(off ? R.string.web_warp_on_site : R.string.web_site_direct)); });
         if (pointer != null) {

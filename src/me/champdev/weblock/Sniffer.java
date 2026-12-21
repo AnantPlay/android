@@ -118,8 +118,18 @@ final class Sniffer {
         String p = path(url);
         boolean hls = p.endsWith(".m3u8"), dash = p.endsWith(".mpd"), flv = p.endsWith(".flv");   // FLV: live sports pages (mpegts.js)
         if (hls || dash || flv) manifest(url, dash, headers);
-        else if (p.endsWith(".mp4") && probed.add(url)) App.io.execute(() -> { if (wholeMovie(url, headers)) manifest(url, false, headers); });
+        else if (maybeMovie(p, headers) && probed.add(url)) App.io.execute(() -> { if (wholeMovie(url, headers)) manifest(url, false, headers); });
         else if ((p.endsWith(".vtt") || p.endsWith(".srt")) && subs.size() < 12 && !subs.contains(url)) subs.add(url);
+    }
+
+    static final java.util.regex.Pattern PICTURE = java.util.regex.Pattern.compile("(?i)\\.(png|jpe?g|gif|webp)$");
+
+    /** An .mp4, or a whole film named like a picture (one site's ".png"): a page's video player asks for it in byte ranges, a picture never. */
+    static boolean maybeMovie(String path, Map<String, String> headers) {
+        if (path.endsWith(".mp4")) return true;
+        if (headers == null || !PICTURE.matcher(path).find()) return false;
+        for (String k : headers.keySet()) if ("range".equalsIgnoreCase(k)) return true;
+        return false;
     }
 
     private final java.util.Set<String> probed = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
@@ -151,9 +161,52 @@ final class Sniffer {
         if (subs.size() < 12 && !subs.contains(url)) subs.add(url);
     }
 
+    /**
+     * A playlist that is one clip over and over (every piece the same address, not byte ranges of one file): what a site serves
+     * stream grabbers instead of the film (an hour of "come to our site"). Never handed over.
+     */
+    static boolean decoy(String playlist) {
+        if (!playlist.contains("#EXTINF") || playlist.contains("#EXT-X-BYTERANGE")) return false;
+        java.util.Set<String> pieces = new java.util.HashSet<>();
+        int n = 0;
+        for (String line : playlist.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            n++;
+            pieces.add(line);
+        }
+        return n >= 3 && pieces.size() == 1;
+    }
+
+    private final Map<String, Boolean> decoys = new java.util.concurrent.ConcurrentHashMap<>();   // playlists read once each (live ones are asked for again every few seconds)
+
+    /** Reads the start of a playlist the way the player would; false when it cannot be read (the player then finds out itself). */
+    private boolean decoyAt(String url, Map<String, String> headers) {
+        Boolean known = decoys.get(url);
+        if (known != null) return known;
+        boolean d = false;
+        try {
+            java.net.HttpURLConnection c = Warp.connect(url, Warp.proxyFor(Uri.parse(url).getHost()), 8000, 8000);
+            if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+            byte[] buf = new byte[65536];
+            int len = 0, r;
+            try (java.io.InputStream in = c.getInputStream()) {
+                while (len < buf.length && (r = in.read(buf, len, buf.length - len)) > 0) len += r;
+            }
+            d = decoy(new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception ignored) { }
+        decoys.put(url, d);
+        return d;
+    }
+
     /** A playlist the page downloaded under a URL with no .m3u8 in it (found by its first bytes). Any thread. */
     void manifest(String url, boolean dash, Map<String, String> headers) {
         if (PROMO.matcher(path(url)).find()) return;
+        if (!dash && !decoys.containsKey(url)) {   // read it first, off the WebView's threads
+            App.io.execute(() -> { if (!decoyAt(url, headers)) manifest(url, false, headers); else android.util.Log.i("sniffer", "decoy playlist skipped: " + url); });
+            return;
+        }
+        if (Boolean.TRUE.equals(decoys.get(url))) return;
         String host = Uri.parse(url).getHost();
         if (host == null || AdBlock.blocked(host) || manifests.size() >= 20) return;
         last = new Hit(url, dash, headers);

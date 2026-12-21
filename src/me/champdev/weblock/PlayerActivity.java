@@ -157,6 +157,8 @@ public class PlayerActivity extends Activity {
         return c != null ? c : getIntent().getStringExtra("url");
     }
 
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(App.language(base)); }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         current = this;
@@ -2079,7 +2081,7 @@ public class PlayerActivity extends Activity {
         if (!getIntent().hasExtra("mime") && getIntent().hasExtra("pageUrl") && WebActivity.active != null) {   // came from a site's page
             labels.add(App.t(R.string.player_site_player));
             acts.add(() -> {
-                App.prefs.edit().putBoolean("native", false).apply();
+                WebActivity.setPlayerMode("off");
                 Toast.makeText(this, App.t(R.string.player_site_player_toast), Toast.LENGTH_LONG).show();
                 setResult(RESULT_SITE, new android.content.Intent().putExtra("at", player.isCurrentMediaItemLive() ? 0 : player.getCurrentPosition()));
                 finish();

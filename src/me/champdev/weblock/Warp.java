@@ -69,6 +69,8 @@ final class Warp {
                 ProcessBuilder pb = new ProcessBuilder(bin, App.app.getFilesDir().getPath()).redirectErrorStream(true);
                 String dns = App.prefs.getString("warpDns", "");   // DNS servers typed in Settings (your ISP's), asked first for Cloudflare's address
                 if (!dns.isEmpty()) pb.environment().put("WARP_DNS", dns);
+                String route = App.prefs.getString("route", "");   // test build: Opera region instead of WARP
+                if (!route.isEmpty()) pb.environment().put("WARP_OPERA", route);
                 p = pb.start();
                 synchronized (Warp.class) {
                     if (gen != mine) { p.destroy(); return; }
@@ -92,6 +94,7 @@ final class Warp {
                     if (gen != mine) { p.destroy(); return; }
                     port = Integer.parseInt(line.substring(6).trim());
                 }
+                log("proxy port " + port);
                 // The web engine is loaded (and pointed at WARP) only once a site is opened: Home, the catalog, IPTV and the player
                 // don't use it, and it costs tens of MB. A site screen sets the route itself before its first page (WebActivity).
                 App.main.post(() -> { if (gen != mine) return; if (web) applyProxy(() -> { if (gen == mine) set(State.ON, ""); }); else set(State.ON, ""); });

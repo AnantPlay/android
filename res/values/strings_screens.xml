@@ -20,6 +20,9 @@
     <string name="web_reload">Reload</string>
     <string name="web_play_native">Play in AnantPlayer</string>
     <string name="web_native_auto">AnantPlayer: auto (switches when a video starts)</string>
+    <string name="player_mode_auto">Auto: the video moves to AnantPlayer by itself</string>
+    <string name="player_mode_manual">Manual: the site plays it; press the AnantPlayer button to move it over</string>
+    <string name="player_mode_off">Off: the site works on its own</string>
     <string name="web_native_off">AnantPlayer: off</string>
     <string name="web_native_off_toast">AnantPlayer off</string>
     <string name="web_native_on_toast">AnantPlayer on</string>

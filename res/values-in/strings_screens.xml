@@ -20,6 +20,9 @@
     <string name="web_reload">Muat ulang</string>
     <string name="web_play_native">Putar di AnantPlayer</string>
     <string name="web_native_auto">AnantPlayer: otomatis (beralih saat video mulai)</string>
+    <string name="player_mode_auto">Otomatis: video pindah ke AnantPlayer dengan sendirinya</string>
+    <string name="player_mode_manual">Manual: situs yang memutarnya; tekan tombol AnantPlayer untuk memindahkannya</string>
+    <string name="player_mode_off">Nonaktif: situs berjalan sendiri</string>
     <string name="web_native_off">AnantPlayer: nonaktif</string>
     <string name="web_native_off_toast">AnantPlayer nonaktif</string>
     <string name="web_native_on_toast">AnantPlayer aktif</string>

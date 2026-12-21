@@ -75,6 +75,11 @@
     <string name="home_later">Más tarde</string>
     <string name="home_connection">Conexión</string>
     <string name="home_warp_help">Túnel de Cloudflare, solo dentro de esta app. Evita los bloqueos de tu proveedor de internet y de DNS.</string>
+    <string name="home_route">Ruta</string>
+    <string name="home_route_help">WARP: los sitios ven tu propio país. Opera: los sitios ven la región que elijas.</string>
+    <string name="home_route_europe">Opera Europa</string>
+    <string name="home_route_americas">Opera América</string>
+    <string name="home_route_asia">Opera Asia</string>
     <string name="home_ad_block">Bloqueo de anuncios</string>
     <string name="home_ad_block_help">Bloquea dominios de anuncios, ventanas emergentes y redirecciones en todos los sitios.</string>
     <string name="home_cast_title">Transmitir a esta TV</string>
@@ -87,6 +92,8 @@
     <string name="home_address_bar_help_phone">Muestra la dirección de la página arriba de los sitios. Tócala para escribir otra dirección o una búsqueda.</string>
     <string name="home_on">Activado</string>
     <string name="home_off">Desactivado</string>
+    <string name="home_player_auto">Automático</string>
+    <string name="home_player_manual">Manual</string>
     <string name="home_cursor_on_sites">Cursor en los sitios</string>
     <string name="home_cursor_help">Las flechas mueven un cursor redondo. Mantén OK 5 s en un sitio para cambiar.</string>
     <string name="home_cursor_look">Aspecto del cursor</string>
@@ -119,7 +126,7 @@
     <string name="home_clear_mylist_msg">Quita los %1$d títulos que guardaste.</string>
     <string name="home_mylist_cleared">Se vació Mi lista</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">Un video que empieza en un sitio pasa a AnantPlayer, y la app busca el título en el sitio y pulsa Reproducir por ti. Desactivado: el sitio funciona solo, como en un navegador: sin botón AnantPlayer, nada se pulsa por ti.</string>
+    <string name="home_native_player_help">Automático: un video que empieza en un sitio pasa a AnantPlayer, y la app busca el título en el sitio y pulsa Reproducir por ti. Manual: se sigue pulsando Reproducir por ti, pero el sitio reproduce el video; el botón AnantPlayer lo pasa. Desactivado: el sitio funciona solo, como en un navegador: sin botón AnantPlayer, nada se pulsa por ti.</string>
     <string name="home_light_pages">Páginas ligeras</string>
     <string name="home_light_pages_help">Los sitios abren más rápido: se omiten los GIF animados, no se descargan los videos de fondo ni de vista previa, los efectos de movimiento terminan al instante y las imágenes enormes de películas llegan más pequeñas. Desactívalo si un sitio se ve mal.</string>
     <string name="home_none">Ninguna</string>

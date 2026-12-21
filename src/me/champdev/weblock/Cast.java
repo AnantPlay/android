@@ -176,6 +176,8 @@ final class Cast {
         static java.lang.ref.WeakReference<Ask> shown;
         static volatile long shownAt;
 
+        @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(App.language(base)); }
+
         @Override protected void onCreate(android.os.Bundle b) {
             super.onCreate(b);
             shown = new java.lang.ref.WeakReference<>(this);
@@ -455,6 +457,8 @@ final class Cast {
                 App.main.postDelayed(this, 1000);
             }
         };
+
+        @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(App.language(base)); }
 
         @Override protected void onCreate(Bundle s) {
             super.onCreate(s);

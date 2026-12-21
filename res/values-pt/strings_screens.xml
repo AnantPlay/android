@@ -20,6 +20,9 @@
     <string name="web_reload">Recarregar</string>
     <string name="web_play_native">Reproduzir no AnantPlayer</string>
     <string name="web_native_auto">AnantPlayer: automático (troca quando um vídeo começa)</string>
+    <string name="player_mode_auto">Automático: o vídeo passa sozinho para o AnantPlayer</string>
+    <string name="player_mode_manual">Manual: o site reproduz; aperte o botão AnantPlayer para passar</string>
+    <string name="player_mode_off">Desativado: o site funciona sozinho</string>
     <string name="web_native_off">AnantPlayer: desligado</string>
     <string name="web_native_off_toast">AnantPlayer desligado</string>
     <string name="web_native_on_toast">AnantPlayer ligado</string>

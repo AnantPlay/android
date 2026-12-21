@@ -92,6 +92,23 @@ public class App extends Application {
         if (level >= (lowRam() ? TRIM_MEMORY_RUNNING_LOW : TRIM_MEMORY_RUNNING_CRITICAL)) Home.images.evictAll();
     }
 
+    /** The languages of the res/values-xx folders (Indonesian is "in" to Java): add one here with its folder. */
+    static final java.util.List<String> LANGUAGES = java.util.Arrays.asList("en", "ar", "de", "es", "hi", "in", "id", "pt");
+
+    /**
+     * When the device's first language is not one of ours, Android takes the next one on its list that is, not English
+     * (French then Arabic showed Arabic, #56): there the app keeps to English. Every activity's context goes through here.
+     * The device's own order is LocaleList.getDefault(): the configuration's list already has Android's pick moved to the front.
+     */
+    static android.content.Context language(android.content.Context base) {
+        if (LANGUAGES.contains(android.os.LocaleList.getDefault().get(0).getLanguage())) return base;
+        Configuration english = new Configuration(base.getResources().getConfiguration());
+        english.setLocale(java.util.Locale.ENGLISH);
+        return base.createConfigurationContext(english);
+    }
+
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(language(base)); }
+
     @Override public void onCreate() {
         super.onCreate();
         app = this;

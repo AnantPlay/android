@@ -80,6 +80,11 @@
     <string name="home_later">Later</string>
     <string name="home_connection">Connection</string>
     <string name="home_warp_help">Cloudflare tunnel, only inside this app. Gets past ISP and DNS blocks.</string>
+    <string name="home_route">Route</string>
+    <string name="home_route_help">WARP: sites see your own country. Opera: sites see the region you pick.</string>
+    <string name="home_route_europe">Opera Europe</string>
+    <string name="home_route_americas">Opera Americas</string>
+    <string name="home_route_asia">Opera Asia</string>
     <string name="home_ad_block">Ad block</string>
     <string name="home_ad_block_help">Blocks ad domains, pop-ups and redirects on every site.</string>
     <string name="home_cast_title">Cast to this TV</string>
@@ -92,6 +97,8 @@
     <string name="home_address_bar_help_phone">Shows the page\'s address on top of sites. Tap it to type another address or a search.</string>
     <string name="home_on">On</string>
     <string name="home_off">Off</string>
+    <string name="home_player_auto">Auto</string>
+    <string name="home_player_manual">Manual</string>
     <string name="home_cursor_on_sites">Cursor on sites</string>
     <string name="home_cursor_help">Arrow keys move a round cursor. Hold OK 5 s on a site to switch.</string>
     <string name="home_cursor_look">Cursor look</string>
@@ -137,7 +144,7 @@
     <string name="home_adult_videos">Videos</string>
     <string name="home_mature_sites_none">Adult sites will appear here.</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">A video that starts on a site moves to AnantPlayer, and the app finds the title on the site and presses Play for you. Off: the site works on its own, as in a browser: no AnantPlayer button, nothing pressed for you.</string>
+    <string name="home_native_player_help">Auto: a video that starts on a site moves to AnantPlayer, and the app finds the title on the site and presses Play for you. Manual: Play is still pressed for you, but the site plays the video; the AnantPlayer button moves it over. Off: the site works on its own, as in a browser: no AnantPlayer button, nothing pressed for you.</string>
     <string name="home_light_pages">Light pages</string>
     <string name="home_light_pages_help">Sites open faster: animated GIFs are skipped, background and preview videos are not downloaded, motion effects end at once, and huge movie pictures come smaller. Turn it off if a site looks wrong.</string>
     <string name="home_none">None</string>

@@ -1,15 +1,15 @@
 #!/bin/sh
 # Builds AnantPlay-TV-v<version>.apk and AnantPlay-Android-v<version>.apk with plain SDK tools (no Gradle).
 # Needs: an Android SDK (platform 34 + build-tools), a JDK 17+, and the WARP helper built once with warp/build.sh (needs Go).
-# Env: ANDROID_HOME, VERSION_NAME, VERSION_CODE, TEST_EXPORT=1 (emulator test build), DEBUG_TV=1 (TV build with web inspection, for a real TV).
+# Env: ANDROID_HOME, VERSION_NAME, VERSION_CODE, TEST_EXPORT=1 (emulator test build), DEBUG_TV=1 (TV and phone builds with web inspection, for a real device).
 # TV: Android TV launcher + banner, remote navigation with the cursor on by default.  Android: phone/tablet launcher, touch.
 set -e
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)   # newest build-tools installed
 JAR=$SDK/platforms/android-34/android.jar
 LIBS=$(ls libs/*.jar | tr '\n' ':')
-VERSION_CODE=${VERSION_CODE:-23200}
-VERSION_NAME=${VERSION_NAME:-2.32.0}   # CI overrides both from the release tag
+VERSION_CODE=${VERSION_CODE:-23300}
+VERSION_NAME=${VERSION_NAME:-2.33.0}   # CI overrides both from the release tag
 VERSION="--version-code $VERSION_CODE --version-name $VERSION_NAME"
 cd "$(dirname "$0")"
 rm -rf build && mkdir -p build/classes
@@ -54,6 +54,8 @@ fi
 if [ -n "$DEBUG_TV" ]; then # a real device: the normal TV build with web inspection on (chrome://inspect), nothing else changed
   sed -e 's|<application |<application android:debuggable="true" |' AndroidManifest.xml > build/AndroidManifest-debug.xml
   pack tv build/AndroidManifest-debug.xml AnantPlay-TV-debug.apk
+  sed -e '/LEANBACK_LAUNCHER/d' -e 's| android:banner="@drawable/banner"||' build/AndroidManifest-debug.xml > build/AndroidManifest-android-debug.xml
+  pack android build/AndroidManifest-android-debug.xml AnantPlay-Android-debug.apk   # the same for a real phone
   exit 0
 fi
 rm -f AnantPlay*.apk

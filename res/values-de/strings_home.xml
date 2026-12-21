@@ -75,6 +75,11 @@
     <string name="home_later">Später</string>
     <string name="home_connection">Verbindung</string>
     <string name="home_warp_help">Cloudflare-Tunnel, nur in dieser App. Umgeht Sperren von Provider und DNS.</string>
+    <string name="home_route">Route</string>
+    <string name="home_route_help">WARP: Seiten sehen dein eigenes Land. Opera: Seiten sehen die Region, die du wählst.</string>
+    <string name="home_route_europe">Opera Europa</string>
+    <string name="home_route_americas">Opera Amerika</string>
+    <string name="home_route_asia">Opera Asien</string>
     <string name="home_ad_block">Werbeblocker</string>
     <string name="home_ad_block_help">Blockiert Werbedomains, Pop-ups und Weiterleitungen auf jeder Seite.</string>
     <string name="home_cast_title">Auf diesen TV streamen</string>
@@ -87,6 +92,8 @@
     <string name="home_address_bar_help_phone">Zeigt die Adresse der Seite oben auf Websites. Tipp sie an, um eine andere Adresse oder eine Suche einzugeben.</string>
     <string name="home_on">An</string>
     <string name="home_off">Aus</string>
+    <string name="home_player_auto">Auto</string>
+    <string name="home_player_manual">Manuell</string>
     <string name="home_cursor_on_sites">Cursor auf Seiten</string>
     <string name="home_cursor_help">Die Pfeiltasten bewegen einen runden Cursor. Halte OK 5 s auf einer Seite gedrückt, um umzuschalten.</string>
     <string name="home_cursor_look">Cursor-Aussehen</string>
@@ -119,7 +126,7 @@
     <string name="home_clear_mylist_msg">Entfernt alle %1$d Titel, die du gespeichert hast.</string>
     <string name="home_mylist_cleared">Meine Liste geleert</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">Ein Video, das auf einer Seite startet, wechselt in den AnantPlayer, und die App sucht den Titel auf der Seite und drückt für dich auf Abspielen. Aus: Die Seite läuft für sich wie im Browser: kein AnantPlayer-Knopf, nichts wird für dich gedrückt.</string>
+    <string name="home_native_player_help">Auto: Ein Video, das auf einer Seite startet, wechselt in den AnantPlayer, und die App sucht den Titel auf der Seite und drückt für dich auf Abspielen. Manuell: Abspielen wird weiter für dich gedrückt, aber die Seite spielt das Video; der AnantPlayer-Knopf holt es herüber. Aus: Die Seite läuft für sich wie im Browser: kein AnantPlayer-Knopf, nichts wird für dich gedrückt.</string>
     <string name="home_light_pages">Leichte Seiten</string>
     <string name="home_light_pages_help">Seiten öffnen schneller: animierte GIFs werden übersprungen, Hintergrund- und Vorschauvideos nicht geladen, Bewegungseffekte enden sofort und riesige Filmbilder kommen kleiner. Ausschalten, wenn eine Seite falsch aussieht.</string>
     <string name="home_none">Keine</string>

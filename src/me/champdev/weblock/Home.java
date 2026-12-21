@@ -74,6 +74,8 @@ public class Home extends Activity {
         return dp(this, v);
     }
 
+    @Override protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(App.language(base)); }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (GifView.on()) GifView.prefetch();   // the loading cats (Settings, Loading screen), fetched once
@@ -477,7 +479,7 @@ public class Home extends Activity {
         swallowMenuUp = false;
         heroBox = null;
         heroImg = heroPending = null;
-        heroAt = 0;
+        heroAt = heroWant = 0;
         heroFilms.clear();
         heroShows.clear();
         heroItems.clear();
@@ -592,14 +594,14 @@ public class Home extends Activity {
 
     static final long HERO_MS = 20000;
     final List<Catalog.Title> heroFilms = new ArrayList<>(), heroShows = new ArrayList<>(), heroItems = new ArrayList<>();
-    int heroAt, heroPicW;
+    int heroAt, heroWant, heroPicW;   // heroWant: the one asked for last, still loading or never come (the next one is counted from it)
     ImageView heroImg, heroPending;
     LinearLayout heroInfo, heroDots;
     TextView heroName, heroLine, heroAbout;
     ImageView heroPlay;
     final Runnable heroTick = new Runnable() {
         @Override public void run() {
-            if (heroItems.size() > 1 && heroBox != null && heroBox.getVisibility() == View.VISIBLE) showHero((heroAt + 1) % heroItems.size());
+            if (heroItems.size() > 1 && heroBox != null && heroBox.getVisibility() == View.VISIBLE) showHero((heroWant + 1) % heroItems.size());
             col.postDelayed(this, HERO_MS);
         }
     };
@@ -702,6 +704,37 @@ public class Home extends Activity {
         heroInfo.addView(heroPlay, pl);
         box.addView(heroInfo, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         box.setOnClickListener(v -> openTitle(heroItems.get(heroAt)));
+        // A sideways swipe moves to the next or the previous title; before, it was taken as a tap and opened the shown one (#55)
+        box.setOnTouchListener(new View.OnTouchListener() {
+            float x0, y0;
+            boolean swipe;
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: x0 = e.getX(); y0 = e.getY(); swipe = false; return false;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        float dx = Math.abs(e.getX() - x0);
+                        if (!swipe && dx > dp(16) && dx > Math.abs(e.getY() - y0)) {
+                            swipe = true;
+                            v.getParent().requestDisallowInterceptTouchEvent(true);   // the page does not scroll with it
+                            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+                            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                            v.onTouchEvent(cancel);   // no tap at the end, nothing left pressed
+                            cancel.recycle();
+                        }
+                        return swipe;
+                    case android.view.MotionEvent.ACTION_UP:
+                        if (!swipe) return false;
+                        int n = heroItems.size();
+                        if (n > 1) {
+                            showHero((heroWant + (e.getX() < x0 ? 1 : n - 1)) % n);
+                            col.removeCallbacks(heroTick);
+                            col.postDelayed(heroTick, HERO_MS);
+                        }
+                        return true;
+                    default: return swipe;
+                }
+            }
+        });
         heroDots = new LinearLayout(this);   // which of the five this is
         heroDots.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -727,6 +760,7 @@ public class Home extends Activity {
         Catalog.Title t = heroItems.get(i);
         String art = Catalog.backdrop(t);
         if (art.isEmpty()) return;
+        heroWant = i;
         FrameLayout box = heroBox;
         ImageView old = heroImg, next = new ImageView(this);
         next.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2459,6 +2493,11 @@ public class Home extends Activity {
         section(App.t(R.string.home_connection), R.drawable.ic_shield);
         warpValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_shield_check, "WARP", App.t(R.string.home_warp_help), warpValue, v -> toggleWarp()));
+        // The WARP helper's way out: WARP itself, or Opera's browser proxies in a region (pref "route" = EU, AM or AS; empty = WARP)
+        TextView routeValue = new TextView(this);
+        secBox.addView(settingRow(R.drawable.ic_p_servers, App.t(R.string.home_route), App.t(R.string.home_route_help), routeValue, v -> routeDialog()));
+        routeValue.setText(routeNames()[java.util.Arrays.asList(ROUTES).indexOf(App.prefs.getString("route", ""))]);
+        routeValue.setTextColor(App.prefs.getString("route", "").isEmpty() ? MUTED : GREEN);
         TextView dnsValue = new TextView(this);
         String savedDns = App.prefs.getString("warpDns", "");
         secBox.addView(settingRow(R.drawable.ic_p_servers, App.t(R.string.warp_dns_title), App.t(R.string.warp_dns_help), dnsValue, v -> warpDnsDialog()));
@@ -2579,13 +2618,11 @@ public class Home extends Activity {
 
         section(App.t(R.string.home_player), R.drawable.ic_pb_play);
         TextView nativeValue = new TextView(this);
-        boolean nat = App.prefs.getBoolean("native", true);
-        secBox.addView(settingRow(R.drawable.ic_pb_play, App.t(R.string.home_native_player), App.t(R.string.home_native_player_help), nativeValue, v -> {
-            App.prefs.edit().putBoolean("native", !App.prefs.getBoolean("native", true)).apply();
-            rebuild();
-        }));
-        nativeValue.setText(App.t(nat ? R.string.home_on : R.string.home_off));
-        nativeValue.setTextColor(nat ? GREEN : MUTED);
+        String mode = WebActivity.playerMode();
+        secBox.addView(settingRow(R.drawable.ic_pb_play, App.t(R.string.home_native_player), App.t(R.string.home_native_player_help), nativeValue,
+            v -> WebActivity.pickPlayerMode(this, this::rebuild)));
+        nativeValue.setText(WebActivity.modeName(mode));
+        nativeValue.setTextColor("off".equals(mode) ? MUTED : GREEN);
         TextView subValue = new TextView(this);
         secBox.addView(settingRow(R.drawable.ic_p_subs, App.t(R.string.home_subtitles), App.t(R.string.home_subtitles_help), subValue, v ->
             Subs.panel(this, false, () -> subValue.setText(Subs.sizeLabel() + " \u00B7 " + Subs.offsetLabel()), this::rebuild)));
@@ -2779,6 +2816,20 @@ public class Home extends Activity {
     void audioPanel() {
         PlayerActivity.audioPanel(this, PlayerActivity::boostDb, v -> App.prefs.edit().putInt("boost", v).apply(),
             PlayerActivity::dialogLevel, v -> App.prefs.edit().putInt("dialogLevel", v).apply(), this::rebuild);
+    }
+
+    static final String[] ROUTES = {"", "EU", "AM", "AS"};
+
+    static String[] routeNames() {
+        return new String[]{"WARP", App.t(R.string.home_route_europe), App.t(R.string.home_route_americas), App.t(R.string.home_route_asia)};
+    }
+
+    void routeDialog() {
+        new AlertDialog.Builder(this).setTitle(App.t(R.string.home_route)).setItems(routeNames(), (d, i) -> {
+            App.prefs.edit().putString("route", ROUTES[i]).apply();
+            if (App.prefs.getBoolean("warp", true)) { Warp.stop(); Warp.start(); }
+            rebuild();
+        }).show();
     }
 
     /** Whose movies and series lead Home: found by itself, picked from the countries we have lists for, or off. */

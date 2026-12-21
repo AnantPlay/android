@@ -75,6 +75,11 @@
     <string name="home_later">لاحقًا</string>
     <string name="home_connection">الاتصال</string>
     <string name="home_warp_help">نفق Cloudflare داخل هذا التطبيق فقط. يتجاوز حظر مزوّد الإنترنت وحظر DNS.</string>
+    <string name="home_route">المسار</string>
+    <string name="home_route_help">WARP: ترى المواقع بلدك أنت. Opera: ترى المواقع المنطقة التي تختارها.</string>
+    <string name="home_route_europe">Opera أوروبا</string>
+    <string name="home_route_americas">Opera الأمريكتان</string>
+    <string name="home_route_asia">Opera آسيا</string>
     <string name="home_ad_block">حظر الإعلانات</string>
     <string name="home_ad_block_help">يحظر نطاقات الإعلانات والنوافذ المنبثقة وإعادة التوجيه في كل موقع.</string>
     <string name="home_cast_title">الإرسال إلى هذا التلفزيون</string>
@@ -87,6 +92,8 @@
     <string name="home_address_bar_help_phone">يعرض عنوان الصفحة أعلى المواقع. اضغط عليه لكتابة عنوان آخر أو بحث.</string>
     <string name="home_on">مفعّل</string>
     <string name="home_off">متوقف</string>
+    <string name="home_player_auto">تلقائي</string>
+    <string name="home_player_manual">يدوي</string>
     <string name="home_cursor_on_sites">المؤشر في المواقع</string>
     <string name="home_cursor_help">تحرّك مفاتيح الأسهم مؤشرًا دائريًا. اضغط مطولًا على OK لمدة 5 ثوانٍ في أي موقع للتبديل.</string>
     <string name="home_cursor_look">شكل المؤشر</string>
@@ -119,7 +126,7 @@
     <string name="home_clear_mylist_msg">يزيل كل العناوين التي حفظتها (%1$d).</string>
     <string name="home_mylist_cleared">تم مسح قائمتي</string>
     <string name="home_native_player">AnantPlayer</string>
-    <string name="home_native_player_help">الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer، ويبحث التطبيق عن العنوان في الموقع ويضغط تشغيل نيابةً عنك. متوقف: يعمل الموقع وحده كما في المتصفح: لا زر AnantPlayer، ولا يُضغط شيء نيابةً عنك.</string>
+    <string name="home_native_player_help">تلقائي: الفيديو الذي يبدأ في موقع ينتقل إلى AnantPlayer، ويبحث التطبيق عن العنوان في الموقع ويضغط تشغيل نيابةً عنك. يدوي: يُضغط تشغيل نيابةً عنك، لكن الموقع يشغّل الفيديو؛ وزر AnantPlayer ينقله. متوقف: يعمل الموقع وحده كما في المتصفح: لا زر AnantPlayer، ولا يُضغط شيء نيابةً عنك.</string>
     <string name="home_light_pages">صفحات خفيفة</string>
     <string name="home_light_pages_help">تفتح المواقع أسرع: تُتخطّى صور GIF المتحركة، ولا تُنزَّل مقاطع الخلفية والمعاينة، وتنتهي تأثيرات الحركة فورًا، وتأتي صور الأفلام الضخمة بحجم أصغر. أوقفه إن بدا موقع غير سليم.</string>
     <string name="home_none">لا شيء</string>
