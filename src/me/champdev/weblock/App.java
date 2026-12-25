@@ -113,7 +113,7 @@ public class App extends Application {
         super.onCreate();
         app = this;
         prefs = getSharedPreferences("fmhyplay", MODE_PRIVATE);   // the name from before the rename: changing it would wipe everyone's settings
-        // The 18+ app-open unlock (a 10 second Menu hold) ends at every cold start; the permanent one (10 taps
+        // The 18+ app-open unlock (a 10 second Menu hold, 10 taps on the logo) ends when the app leaves the screen and at every cold start; the permanent one (10 taps
         // on Settings, About, the version line) is the other setting and stays.
         // Main process only: a WebView sandbox process also runs onCreate and must not lock an unlock already given
         if (android.os.Build.VERSION.SDK_INT < 28 || getPackageName().equals(getProcessName())) prefs.edit().putBoolean("adult", false).apply();   // getProcessName is Android 9+: on 8 it would crash every start
@@ -172,7 +172,9 @@ public class App extends Application {
             }
 
             @Override public void onActivityStopped(Activity a) {
-                if (--visible == 0) main.postDelayed(idleStop, 120000);
+                if (--visible != 0) return;
+                main.postDelayed(idleStop, 120000);
+                if (!a.isChangingConfigurations()) prefs.edit().putBoolean("adult", false).apply();   // the app left the screen: 18+ shown for this app open is locked again
             }
 
             @Override public void onActivityCreated(Activity a, Bundle b) { }

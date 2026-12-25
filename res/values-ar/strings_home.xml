@@ -242,6 +242,7 @@
     <string name="home_animation">رسوم متحركة</string>
     <string name="home_kids">للأطفال</string>
     <string name="home_studios">الاستوديوهات</string>
+    <string name="home_film_series">سلاسل الأفلام</string>
     <string name="home_top_rated">الأعلى تقييمًا</string>
     <string name="home_classics">كلاسيكيات</string>
     <string name="home_language_sites">مواقع %1$s</string>
@@ -262,4 +263,6 @@
     <string name="aio_help">رابط AIOMetadata الخاص بك (من صفحة Configure): تعرض صفحات العناوين صوره وشعاره وطاقم التمثيل والتصنيف العمري، وتعرض الصفحة الرئيسية كتالوجاته. فارغ: الإعداد العام الخاص بالتطبيق.</string>
     <string name="aio_bad">تعذّر استخدام هذا الرابط. الصق رابط manifest الذي أعطاك إياه AIOMetadata بعد حفظ إعداداتك.</string>
     <string name="aio_default">مدمج</string>
+    <string name="home_min_left">بقي %1$d دقيقة</string>
+    <string name="home_hour_min_left">بقي %1$d س %2$d د</string>
 </resources>

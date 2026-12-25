@@ -28,6 +28,9 @@
     <string name="player_zoom_fill">Crop</string>
     <string name="player_zoom_stretch">Stretch</string>
     <string name="player_zoom_now">Zoom · %1$s</string>
+    <string name="player_ambient_now">Ambient light: %1$s</string>
+    <string name="player_light_timing">Light timing</string>
+    <string name="player_light_timing_help">"− holds the light back, + pushes it forward."</string>
     <string name="player_debug_now">Debug overlay: %1$s</string>
     <string name="player_zoom_say">Zoom: %1$s</string>
     <string name="player_restart">Restart from the beginning</string>
@@ -141,4 +144,5 @@
     <string name="cast_ask_decline">Decline</string>
     <string name="cast_declined">The TV declined</string>
     <string name="player_reconnecting">Reconnecting… (%1$d of %2$d)</string>
+    <string name="player_ends_at">Ends at %1$s</string>
 </resources>

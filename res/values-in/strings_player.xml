@@ -25,6 +25,9 @@
     <string name="player_zoom_fill">Pangkas</string>
     <string name="player_zoom_stretch">Regang</string>
     <string name="player_zoom_now">Zoom · %1$s</string>
+    <string name="player_ambient_now">Cahaya sekitar: %1$s</string>
+    <string name="player_light_timing">Waktu cahaya</string>
+    <string name="player_light_timing_help">"− membuat cahaya berubah lebih lambat, + lebih cepat."</string>
     <string name="player_debug_now">Overlay debug: %1$s</string>
     <string name="player_zoom_say">Zoom: %1$s</string>
     <string name="player_restart">Mulai dari awal</string>
@@ -137,4 +140,5 @@
     <string name="cast_ask_decline">Tolak</string>
     <string name="cast_declined">TV menolak</string>
     <string name="player_reconnecting">Menyambung ulang… (%1$d dari %2$d)</string>
+    <string name="player_ends_at">Selesai pukul %1$s</string>
 </resources>

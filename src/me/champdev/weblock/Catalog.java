@@ -28,10 +28,19 @@ final class Catalog {
 
     /** Kitsu's page for the grid's skip: Kitsu repeats page one at skip=20, so later pages start at 40 (20 per page). */
     static List<Title> popularAnime(String extra, boolean diskOnly) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("skip=(\\d+)").matcher(extra);
-        int skip = m.find() ? Integer.parseInt(m.group(1)) : 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^genre=" + POPULAR_ANIME + "(?::([^&]*))?(?:&skip=(\\d+))?$").matcher(extra);
+        boolean ok = m.find();
+        String genre = ok && m.group(1) != null ? m.group(1) : "";
+        int skip = ok && m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+        // one genre of it ("anime-popular:Slice of Life"): Kitsu wants it as "Slice-of-Life", and its skip=20 is right there
+        if (!genre.isEmpty()) return kitsu("kitsu-anime-popular/genre=" + genre.replace(' ', '-'), new int[]{skip}, 0, diskOnly);
         return kitsu("kitsu-anime-popular", new int[]{skip == 0 ? 0 : skip + 20}, 0, diskOnly);
     }
+
+    /** The Anime tab's genre chips: Kitsu's names. */
+    static final String[] ANIME_GENRES = {"Action", "Adventure", "Comedy", "Drama", "Fantasy", "Romance", "Slice of Life", "Sports", "School", "Sci-Fi",
+        "Supernatural", "Super Power", "Magic", "Mystery", "Psychological", "Thriller", "Horror", "Martial Arts", "Mecha", "Military", "Historical",
+        "Samurai", "Vampire", "Harem", "Ecchi", "Music", "Space"};
     static final String KITSU = "https://anime-kitsu.strem.fun";
 
     static final class Episode {
@@ -91,7 +100,7 @@ final class Catalog {
         if (extra.startsWith("genre=" + LANG)) return language(type, extra.substring(6 + LANG.length()), false);
         if (extra.equals(NEW_ANIME)) return newAnime(false);
         if (extra.equals(TRENDING_ANIME)) return kitsu("kitsu-anime-trending", new int[]{0}, 0, false);
-        if (extra.equals(TOP_ANIME)) return kitsu("kitsu-anime-rating", TOP_PAGES, 0, false);
+        if (extra.startsWith(TOP_ANIME)) return topAnime(extra, false);
         if (extra.equals(CLASSIC_ANIME)) return classicAnime(false);
         if (extra.startsWith("genre=" + POPULAR_ANIME)) return popularAnime(extra, false);
         if (extra.startsWith("genre=" + NEW)) return extra.contains("skip=") ? new ArrayList<>() : fresh(type, false);   // one page only
@@ -153,6 +162,12 @@ final class Catalog {
 
     static final int[] TOP_PAGES = {0, 40, 60};   // Kitsu's best rated: 60 (its skip=20 repeats page one)
 
+    /** Kitsu's best rated anime; "anime=top:Romance" = of that genre (its first two pages: the 60 best of all hold only a few of each). */
+    static List<Title> topAnime(String extra, boolean diskOnly) {
+        String genre = extra.length() > TOP_ANIME.length() ? extra.substring(TOP_ANIME.length() + 1) : "";
+        return genre.isEmpty() ? kitsu("kitsu-anime-rating", TOP_PAGES, 0, diskOnly) : kitsu("kitsu-anime-rating/genre=" + genre.replace(' ', '-'), new int[]{0, 20}, 0, diskOnly);
+    }
+
     /** Anime classics: Kitsu's most popular that started before 2000, from its first 200 (its best rated are nearly all newer). */
     static List<Title> classicAnime(boolean diskOnly) {
         List<Title> all = kitsu("kitsu-anime-popular", new int[]{0, 40, 60, 80, 100, 120, 140, 160, 180, 200}, 0, diskOnly);
@@ -167,7 +182,7 @@ final class Catalog {
         java.util.Map<String, Title> out = new java.util.LinkedHashMap<>();
         boolean any = false;
         for (int skip : skips) {
-            String path = KITSU + "/catalog/anime/" + catalog + (skip == 0 ? "" : "/skip=" + skip) + ".json";
+            String path = KITSU + "/catalog/anime/" + catalog + (skip == 0 ? "" : (catalog.contains("/") ? "&" : "/") + "skip=" + skip) + ".json";   // a genre is in `catalog` already
             String text = diskOnly ? disk(path) : get(path, true);
             if (text == null) { if (diskOnly) return null; continue; }
             any = true;
@@ -446,7 +461,7 @@ final class Catalog {
         if (extra.startsWith("genre=" + LANG)) return language(type, extra.substring(6 + LANG.length()), true);
         if (extra.equals(NEW_ANIME)) return newAnime(true);
         if (extra.equals(TRENDING_ANIME)) return kitsu("kitsu-anime-trending", new int[]{0}, 0, true);
-        if (extra.equals(TOP_ANIME)) return kitsu("kitsu-anime-rating", TOP_PAGES, 0, true);
+        if (extra.startsWith(TOP_ANIME)) return topAnime(extra, true);
         if (extra.equals(CLASSIC_ANIME)) return classicAnime(true);
         if (extra.startsWith("genre=" + POPULAR_ANIME)) return popularAnime(extra, true);
         if (extra.startsWith("genre=" + NEW)) return extra.contains("skip=") ? new ArrayList<>() : fresh(type, true);
@@ -759,9 +774,16 @@ final class Catalog {
     static final String COLLECTIONS = "https://raw.githubusercontent.com/AnantPlay/scraper/main/collections.json";
 
     static final class Brand {
-        String id = "", name = "", color = "";
+        String id = "", name = "", color = "", image = "", genre = "";   // a film series' wide picture and its kind ("Superheroes")
         final List<String[]> groups = new ArrayList<>();   // {id, name}: what its page can be narrowed to (Marvel: MCU, Animation)
         final List<Title> titles = new ArrayList<>();
+
+        /** The votes of its most voted title: how well known a film series is. */
+        int votes() {
+            int n = 0;
+            for (Title t : titles) n = Math.max(n, t.votes);
+            return n;
+        }
 
         /**
          * One of the page's rows, of one kind ("" both, movie | series): new, popular, rated (only titles enough people voted
@@ -810,7 +832,7 @@ final class Catalog {
         return brandsRoot;
     }
 
-    /** `platform` is a service ("dnp") or one of the file's other lists of brands ("studios", "kids"). */
+    /** `platform` is a service ("dnp") or one of the file's other lists of brands ("studios", "kids", the film series "filmseries" and "kidseries"). */
     static List<Brand> parseBrands(String json, String platform) {
         List<Brand> out = new ArrayList<>();
         try {
@@ -822,6 +844,8 @@ final class Catalog {
                 b.id = o.optString("id");
                 b.name = o.optString("name");
                 b.color = o.optString("color", "#FFFFFF");
+                b.image = o.optString("image");
+                b.genre = o.optString("genre");
                 JSONArray groups = o.optJSONArray("groups");
                 for (int j = 0; groups != null && j < groups.length(); j++) {
                     JSONObject g = groups.getJSONObject(j);

@@ -234,7 +234,8 @@ final class Aio {
         if (extra.equals(Catalog.NEW_ANIME)) return url("anime", "mal.airing", "", 0);
         if (extra.equals(Catalog.TRENDING_ANIME)) return first(new String[]{"mal.season_top", "mal.most_popular", "mal.top_anime"}, 0);
         // Top rated and Classics: the built-in Kitsu lists (the setup's "top anime" comes back in popularity order, the same as Popular)
-        if (extra.equals(Catalog.TOP_ANIME) || extra.equals(Catalog.CLASSIC_ANIME)) return null;
+        if (extra.startsWith(Catalog.TOP_ANIME) || extra.equals(Catalog.CLASSIC_ANIME)) return null;
+        if (genre.startsWith(Catalog.POPULAR_ANIME + ":")) return null;   // one genre: Kitsu's (the setup's anime lists have no genres)
         if (genre.equals(Catalog.POPULAR_ANIME)) return first(new String[]{"mal.most_popular", "mal.top_anime"}, skip);
         if (genre.startsWith(Catalog.PLATFORM)) {   // "platform:nfx", one genre of it "platform:nfx:Action"
             String[] p = genre.substring(Catalog.PLATFORM.length()).split(":", 2);

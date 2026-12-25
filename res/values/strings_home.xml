@@ -263,6 +263,7 @@
     <string name="home_animation">Animation</string>
     <string name="home_kids">Kids</string>
     <string name="home_studios">Studios</string>
+    <string name="home_film_series">Film series</string>
     <string name="home_top_rated">Top rated</string>
     <string name="home_classics">Classics</string>
     <string name="home_language_sites">%1$s Sites</string>
@@ -283,4 +284,6 @@
     <string name="aio_help">Your own AIOMetadata link (from its Configure page): title pages get its pictures, logo, cast and age rating, and Home gets its catalogs. Empty: the app\'s own public setup.</string>
     <string name="aio_bad">Could not use this link. Paste the manifest link AIOMetadata gave you after saving your setup.</string>
     <string name="aio_default">Built-in</string>
+    <string name="home_min_left">%1$d min left</string>
+    <string name="home_hour_min_left">%1$d h %2$d min left</string>
 </resources>

@@ -302,6 +302,21 @@ final class Subs {
         }, closed);
     }
 
+    /** The ambient light's timing, live: it shows while the light comes from the film's small version. */
+    static void lightPanel(android.app.Activity a) {
+        android.widget.LinearLayout body = new android.widget.LinearLayout(a);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        List<Runnable> refresh = new ArrayList<>();
+        Runnable after = () -> { for (Runnable r : refresh) r.run(); };
+        row(a, body, refresh, App.t(R.string.subs_timing), Subs::lightLabel, by -> bump("lightShift", 0, 50 * by, -3000, 2000), after);
+        show(a, App.t(R.string.player_light_timing), body, App.t(R.string.player_light_timing_help), () -> { App.prefs.edit().remove("lightShift").apply(); after.run(); }, () -> { });
+    }
+
+    static String lightLabel() {
+        int t = App.prefs.getInt("lightShift", 0);
+        return t == 0 ? "0" : String.format(Locale.ROOT, "%+.2f s", t / 1000f);
+    }
+
     /**
      * The frame of a "− value +" panel: title, the rows in `body` (they scroll when the screen is short, a phone in landscape), a help
      * line and Reset / Done. It sits at the top so what it changes (subtitles) stays in view; `closed` runs when it goes away.

@@ -242,6 +242,7 @@
     <string name="home_animation">Animation</string>
     <string name="home_kids">Kinder</string>
     <string name="home_studios">Studios</string>
+    <string name="home_film_series">Filmreihen</string>
     <string name="home_top_rated">Bestbewertet</string>
     <string name="home_classics">Klassiker</string>
     <string name="home_language_sites">Seiten: %1$s</string>
@@ -262,4 +263,6 @@
     <string name="aio_help">Dein eigener AIOMetadata-Link (von seiner Configure-Seite): Titelseiten bekommen Bilder, Logo, Besetzung und Altersfreigabe von dort, die Startseite seine Kataloge. Leer: die öffentliche Einrichtung der App.</string>
     <string name="aio_bad">Dieser Link funktioniert nicht. Füge den Manifest-Link ein, den AIOMetadata nach dem Speichern deiner Einstellungen anzeigt.</string>
     <string name="aio_default">Eingebaut</string>
+    <string name="home_min_left">noch %1$d Min.</string>
+    <string name="home_hour_min_left">noch %1$d Std. %2$d Min.</string>
 </resources>

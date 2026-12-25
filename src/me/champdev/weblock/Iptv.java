@@ -914,6 +914,18 @@ final class Iptv {
                 List<Channel> s = adultRows().get(key);
                 return s == null ? new ArrayList<>() : s;
             }
+            case "live": {   // everything but the mature ones, the country `key` first (the Kids tab's More)
+                List<Channel> live = new ArrayList<>(all());
+                live.removeIf(c -> c.adult);
+                live.sort((x, y) -> Boolean.compare(!x.country.equals(key), !y.country.equals(key)));
+                return live;
+            }
+            case "kids": {   // the Kids tab: key = the viewer's country; every country's when it has none
+                List<Channel> kids = new ArrayList<>(list("cat", "Kids")), own = new ArrayList<>();
+                kids.removeIf(c -> c.adult || c.name.toLowerCase(java.util.Locale.ROOT).contains("adult swim"));
+                for (Channel c : kids) if (c.country.equals(key)) own.add(c);
+                return own.isEmpty() ? kids : own;
+            }
             case "cat": case "country": {
                 List<Channel> g = groups(type).get(key);
                 if (g == null) return new ArrayList<>();

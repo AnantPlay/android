@@ -12,7 +12,8 @@ import java.util.Map;
  * One streaming service: its brands as tiles (Disney+ > Marvel, Pixar...), then rows of what is on it, movies or series: popular,
  * top rated, new, and a row per genre.
  * Opened with "brand" it is that brand's page: rows of what is new, popular and top rated, a row per group of the brand
- * (Marvel: MCU, Avengers, X-Men...), then its movies and its series, newest first.
+ * (Marvel: MCU, Avengers, X-Men...), then its whole list as a grid, newest first. A short one (a film series) is that grid alone.
+ * Opened with one of the film series lists alone, it is all of that list's series as a grid.
  * Every row shows 15 and ends in More, which opens all of it as a grid in the same order.
  */
 public class PlatformActivity extends Home {
@@ -29,8 +30,11 @@ public class PlatformActivity extends Home {
         built++;
         String id = getIntent().getStringExtra("platform"), brand = getIntent().getStringExtra("brand");
         String[] s = Catalog.service(id);
-        if (s == null && brand == null) { finish(); return; }   // a brand can also come from a list that is no service (studios, kids)
         final int at = built;
+        if (s == null && brand == null) {   // a brand can also come from a list that is no service (studios, kids)
+            if ("watching".equals(id)) allWatching(); else if (id != null && id.endsWith("series")) allSeries(id, at); else finish();
+            return;
+        }
         if (brand != null) {
             if (kind == null) kind = "";
             focusFirst = App.tv && !skipFocus;
@@ -144,6 +148,62 @@ public class PlatformActivity extends Home {
                 more && Aio.forList(kind, "genre=" + all + ":" + g.getKey()) != null ? all + ":" + g.getKey() : null);
     }
 
+    /**
+     * Every film series of a list ("filmseries", "kidseries") as grids of pictures: Popular (the file's own order, as in the row
+     * that led here), then one per kind the file gives them, the most voted series first. A list without kinds is one grid.
+     */
+    void allSeries(String list, int at) {
+        col.addView(heading(App.t(R.string.home_film_series), list.equals("kidseries") ? App.t(R.string.home_kids) : ""));
+        focusFirst = App.tv && !skipFocus;
+        App.io.execute(() -> {
+            List<Catalog.Brand> all = Catalog.brands(list), kids = list.equals("filmseries") ? Catalog.brands("kidseries") : new ArrayList<>();
+            runOnUiThread(() -> {
+                if (at != built) return;
+                if (all.isEmpty()) { col.addView(note(App.t(R.string.home_catalog_offline))); return; }
+                Map<String, List<Catalog.Brand>> parts = new java.util.LinkedHashMap<>();
+                for (Catalog.Brand b : all) if (!b.genre.isEmpty()) parts.computeIfAbsent(b.genre, k -> new ArrayList<>()).add(b);
+                for (List<Catalog.Brand> l : parts.values()) l.sort((x, y) -> y.votes() - x.votes());
+                if (parts.isEmpty()) seriesGrid(list, all);
+                else {
+                    col.addView(heading(App.t(R.string.home_popular), ""));
+                    seriesGrid(list, all.subList(0, Math.min(15, all.size())));
+                }
+                if (!kids.isEmpty()) {
+                    col.addView(heading(App.t(R.string.home_kids), ""));
+                    seriesGrid("kidseries", kids);
+                }
+                for (Map.Entry<String, List<Catalog.Brand>> p : parts.entrySet()) {
+                    col.addView(heading(p.getKey(), ""));
+                    seriesGrid(list, p.getValue());
+                }
+            });
+        });
+    }
+
+    /** Home's Continue watching, all of it as a grid. */
+    void allWatching() {
+        List<History.Entry> all = watching(eventsNow(System.currentTimeMillis() / 1000, null));
+        if (all.isEmpty()) { finish(); return; }   // the last one was removed here
+        col.addView(heading(App.t(R.string.home_continue_watching)));
+        Grid grid = new Grid(col, across(4, 2, 230));
+        for (History.Entry e : all) {
+            android.view.View card = historyCard(e);
+            card.setLayoutParams(cardParams(grid.cell, grid.cell * 9 / 16));
+            grid.add(card);
+        }
+        android.view.View first = firstCard;   // the first card (historyCard sets it)
+        if (App.tv && first != null && !skipFocus && !first.requestFocus()) col.post(first::requestFocus);
+    }
+
+    void seriesGrid(String list, List<Catalog.Brand> some) {
+        Grid grid = new Grid(col, across(5, 2, 200));
+        for (Catalog.Brand b : some) {
+            android.view.View tile = seriesTile(b.name, b.image, grid.cell, v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", list).putExtra("brand", b.id)));
+            grid.add(tile);
+            if (firstCard == null) focusContent(tile);
+        }
+    }
+
     void brandPage(String platform, String brand, int at) {
         TextView title = text("", sp(26, 22), TEXT, true);
         title.setPadding(0, 0, 0, dp(6));
@@ -170,29 +230,39 @@ public class PlatformActivity extends Home {
     void showBrand(Catalog.Brand b, LinearLayout body) {
         body.removeAllViews();
         firstCard = null;
+        nextPage = null;
+        stepCards = 0;
+        built++;   // a page of the grid still on its way belongs to the chip picked before
         boolean movies = false, series = false;
         for (Catalog.Title t : b.titles) { if (t.series()) series = true; else movies = true; }
         if (movies && series)
             kindChips(body, new String[][]{{"", App.t(R.string.home_all)}, {"movie", App.t(R.string.home_tab_movies)}, {"series", App.t(R.string.title_show)}}, () -> showBrand(b, body));
         // What is new, popular and top rated (a short list is all in its other rows already), the brand's groups, then everything
-        boolean many = b.list(kind, "new").size() >= 30;
+        boolean many = !getIntent().getStringExtra("platform").endsWith("series") && b.list(kind, "new").size() >= 30;
         List<String[]> rows = new ArrayList<>();   // {row, name}
         rows.add(new String[]{"new", App.t(R.string.home_new)});
         rows.add(new String[]{"popular", App.t(R.string.home_popular)});
         rows.add(new String[]{"rated", App.t(R.string.home_top_rated)});
         for (String[] g : b.groups)
             rows.add(new String[]{g[0], g[0].equals("animation") ? App.t(R.string.home_animation) : g[0].equals("documentary") ? App.t(R.string.home_documentaries) : g[1]});
-        rows.add(new String[]{"movie", App.t(R.string.home_tab_movies)});
-        rows.add(new String[]{"series", App.t(R.string.title_show)});
+        String full = kind.isEmpty() ? movies ? "movie" : "series" : kind;   // the kind the grid at the end lists
+        if (many && kind.isEmpty() && movies && series) rows.add(new String[]{"series", App.t(R.string.title_show)});
         for (int i = 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
             List<Catalog.Title> list = b.list(kind, r[0]);
             boolean top = i < 3;
             // an older file has no numbers to order by: no such rows
             if (list.isEmpty() || top && (!many || list.size() < 5 || list.get(0).pop <= 0 && list.get(0).votes <= 0)) continue;
-            // Movies and Series are the brand's whole list: their More goes on through it, file after file
-            boolean whole = r[0].equals("movie") || r[0].equals("series");
+            boolean whole = r[0].equals("series");   // the brand's whole list: its More goes on through it, file after file
             titlesRow(body, b.name, r[1], top || whole ? "" : String.valueOf(list.size()), list, whole ? Catalog.BRAND + b.id + "/" + r[0] : null);
         }
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        if (many) body.addView(heading(App.t(full.equals("movie") ? R.string.home_tab_movies : R.string.title_show), ""));
+        else if (!b.groups.isEmpty()) body.addView(heading(App.t(R.string.home_all), ""));
+        body.addView(holder);
+        Grid grid = new Grid(holder, posterCols());
+        if (many) loadPage(full, Catalog.BRAND + b.id + "/" + full, 0, holder, grid, built);
+        else for (Catalog.Title t : b.list(kind, "new")) grid.add(posterCard(t, grid.cell));
     }
 }

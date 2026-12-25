@@ -242,6 +242,7 @@
     <string name="home_animation">एनिमेशन</string>
     <string name="home_kids">बच्चे</string>
     <string name="home_studios">स्टूडियो</string>
+    <string name="home_film_series">फ़िल्म सीरीज़</string>
     <string name="home_top_rated">टॉप रेटेड</string>
     <string name="home_classics">क्लासिक</string>
     <string name="home_language_sites">%1$s साइटें</string>
@@ -262,4 +263,6 @@
     <string name="aio_help">आपका अपना AIOMetadata लिंक (उसके Configure पेज से): टाइटल पेज पर उसकी तस्वीरें, लोगो, कलाकार और आयु रेटिंग, और होम पर उसके कैटलॉग दिखेंगे। खाली: ऐप का अपना सार्वजनिक सेटअप।</string>
     <string name="aio_bad">यह लिंक काम नहीं कर रहा। अपनी सेटिंग सेव करने के बाद AIOMetadata ने जो manifest लिंक दिया था, उसे पेस्ट करें।</string>
     <string name="aio_default">इन-बिल्ट</string>
+    <string name="home_min_left">%1$d मिनट बाकी</string>
+    <string name="home_hour_min_left">%1$d घंटे %2$d मिनट बाकी</string>
 </resources>

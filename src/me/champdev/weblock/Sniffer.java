@@ -12,8 +12,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class Sniffer {
     static final class Hit {
         final String url;
-        final boolean dash, master;
+        final boolean dash;
+        boolean master;
         final Map<String, String> headers;
+        String audio = "";   // the language the page switched this stream to ("hi"), "" = none asked for
+        Map<String, String> audios = Collections.emptyMap();   // a master playlist's sound tracks: name > language
 
         Hit(String url, boolean dash, Map<String, String> headers) {
             this.url = url;
@@ -122,6 +125,29 @@ final class Sniffer {
         else if ((p.endsWith(".vtt") || p.endsWith(".srt")) && subs.size() < 12 && !subs.contains(url)) subs.add(url);
     }
 
+    /**
+     * What a browser adds to a page's own request for a stream and the WebView does not report: where it comes from, seen from the
+     * server. Some stream servers refuse (403) a request without it.
+     */
+    static Map<String, String> asPage(String url, Map<String, String> headers) {
+        Map<String, String> out = new HashMap<>();
+        if (headers != null) out.putAll(headers);
+        String from = null;
+        for (Map.Entry<String, String> h : out.entrySet())
+            if (h.getKey().equalsIgnoreCase("Origin") || from == null && h.getKey().equalsIgnoreCase("Referer")) from = h.getValue();
+        String a = from == null ? null : Uri.parse(from).getHost(), b = Uri.parse(url).getHost();
+        if (a == null || b == null) return out;
+        out.put("Sec-Fetch-Site", a.equals(b) ? "same-origin" : site(a).equals(site(b)) ? "same-site" : "cross-site");
+        out.put("Sec-Fetch-Mode", "cors");
+        out.put("Sec-Fetch-Dest", "empty");
+        return out;
+    }
+
+    private static String site(String host) {
+        String[] p = host.split("\\.");
+        return p.length < 2 ? host : p[p.length - 2] + "." + p[p.length - 1];
+    }
+
     static final java.util.regex.Pattern PICTURE = java.util.regex.Pattern.compile("(?i)\\.(png|jpe?g|gif|webp)$");
 
     /** An .mp4, or a whole film named like a picture (one site's ".png"): a page's video player asks for it in byte ranges, a picture never. */
@@ -141,7 +167,7 @@ final class Sniffer {
     static boolean wholeMovie(String url, Map<String, String> headers) {
         try {
             java.net.HttpURLConnection c = Warp.connect(url, Warp.proxyFor(Uri.parse(url).getHost()), 8000, 8000);
-            if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+            for (Map.Entry<String, String> h : asPage(url, headers).entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
             c.setRequestProperty("Range", "bytes=0-0");
             String range = c.getHeaderField("Content-Range");   // "bytes 0-0/1234567890"
             long size = range != null && range.contains("/") ? Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()) : c.getContentLengthLong();
@@ -180,6 +206,60 @@ final class Sniffer {
 
     private final Map<String, Boolean> decoys = new java.util.concurrent.ConcurrentHashMap<>();   // playlists read once each (live ones are asked for again every few seconds)
 
+    // ---- a stream in pieces: one playlist per sound track and per picture size, listed in a master playlist ----
+
+    /** A playlist that is only a piece of `whole`: a language's sound (`audio` its language), or a size's picture, often without sound (null). */
+    static final class Part {
+        final Hit whole;
+        final String audio;
+        volatile boolean asked;
+
+        Part(Hit whole, String audio) { this.whole = whole; this.audio = audio; }
+    }
+
+    private final Map<String, Part> parts = new java.util.concurrent.ConcurrentHashMap<>();   // a piece's address > what it is a piece of
+    private final Map<String, Hit> wholes = new java.util.concurrent.ConcurrentHashMap<>();   // a master playlist's address > it, with its sound tracks
+
+    private static final java.util.regex.Pattern ATTR = java.util.regex.Pattern.compile("([A-Z0-9-]+)=(?:\"([^\"]*)\"|([^,]*))");
+
+    /**
+     * A master playlist was read: its pieces are known from here on. A page whose player changes language or quality asks only for the
+     * new piece; handed over as it is, that played sound over a black picture, or a picture without sound.
+     */
+    void learn(String url, String base, String playlist, Map<String, String> headers) {
+        if (!playlist.contains("#EXT-X-STREAM-INF")) return;
+        if (parts.size() > 1000) { parts.clear(); wholes.clear(); }
+        Hit whole = new Hit(url, false, headers);
+        whole.master = true;
+        whole.audios = new java.util.LinkedHashMap<>();
+        boolean variant = false;
+        for (String line : playlist.split("\n")) {
+            line = line.trim();
+            if (line.startsWith("#EXT-X-MEDIA:")) {
+                Map<String, String> a = new HashMap<>();
+                java.util.regex.Matcher m = ATTR.matcher(line.substring(line.indexOf(':') + 1));
+                while (m.find()) a.put(m.group(1), m.group(2) != null ? m.group(2) : m.group(3));
+                boolean sound = "AUDIO".equals(a.get("TYPE"));
+                String lang = a.getOrDefault("LANGUAGE", "");
+                if (sound && !lang.isEmpty()) whole.audios.put(a.getOrDefault("NAME", lang), lang);
+                if (a.containsKey("URI")) part(base, a.get("URI"), new Part(whole, sound ? lang : null));
+            } else if (line.startsWith("#EXT-X-STREAM-INF")) variant = true;
+            else if (variant && !line.isEmpty() && !line.startsWith("#")) { variant = false; part(base, line, new Part(whole, null)); }
+        }
+        wholes.put(url, whole);
+        manifests.removeIf(h -> parts.containsKey(h.url));   // a piece seen before its master was read
+    }
+
+    private void part(String base, String uri, Part p) {
+        try { parts.put(new java.net.URL(new java.net.URL(base), uri).toString(), p); } catch (java.net.MalformedURLException ignored) { }
+    }
+
+    /** The language of the stream's own sound track the page calls `label` ("Hindi"), null when it has none: no need to press the page's button for it. */
+    static String trackFor(Hit h, String label) {
+        if (h != null) for (Map.Entry<String, String> a : h.audios.entrySet()) if (a.getKey().equalsIgnoreCase(label)) return a.getValue();
+        return null;
+    }
+
     /** Reads the start of a playlist the way the player would; false when it cannot be read (the player then finds out itself). */
     private boolean decoyAt(String url, Map<String, String> headers) {
         Boolean known = decoys.get(url);
@@ -187,13 +267,15 @@ final class Sniffer {
         boolean d = false;
         try {
             java.net.HttpURLConnection c = Warp.connect(url, Warp.proxyFor(Uri.parse(url).getHost()), 8000, 8000);
-            if (headers != null) for (Map.Entry<String, String> h : headers.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
+            for (Map.Entry<String, String> h : asPage(url, headers).entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
             byte[] buf = new byte[65536];
             int len = 0, r;
             try (java.io.InputStream in = c.getInputStream()) {
                 while (len < buf.length && (r = in.read(buf, len, buf.length - len)) > 0) len += r;
             }
-            d = decoy(new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+            String text = new String(buf, 0, len, java.nio.charset.StandardCharsets.UTF_8);
+            d = decoy(text);
+            if (!d) learn(url, c.getURL().toString(), text, headers);
         } catch (Exception ignored) { }
         decoys.put(url, d);
         return d;
@@ -209,12 +291,28 @@ final class Sniffer {
         if (Boolean.TRUE.equals(decoys.get(url))) return;
         String host = Uri.parse(url).getHost();
         if (host == null || AdBlock.blocked(host) || manifests.size() >= 20) return;
-        last = new Hit(url, dash, headers);
-        if (isStale(url)) return;
-        for (Hit h : manifests) if (h.url.equals(url)) return;
+        Part part = parts.get(url);
+        if (part == null) { offer(wholes.containsKey(url) ? wholes.get(url) : new Hit(url, dash, headers), false); return; }
+        boolean switched = part.audio != null && !part.asked;   // a language not asked for until now: the page changed to it
+        part.asked = true;
+        Hit whole = new Hit(part.whole.url, false, part.whole.headers);
+        whole.master = true;
+        whole.audios = part.whole.audios;
+        if (part.audio != null) whole.audio = part.audio;
+        offer(whole, switched);
+    }
+
+    /** `switched`: the stream on now in another language, so it counts although the page is leaving it. */
+    private void offer(Hit hit, boolean switched) {
+        for (Hit h : manifests) if (h.url.equals(hit.url)) {
+            if (switched && !armed) h.audio = hit.audio;   // changed on the page after the player had it (its own first language is not a pick)
+            return;
+        }
+        last = hit;
+        if (isStale(hit.url) && !switched) return;
         // After Back, a stream from somewhere else (the user picked another server on the page) goes native again
-        if (!armed && !handed.isEmpty() && !related(handed, folder(url))) fresh();
-        manifests.add(new Hit(url, dash, headers));
+        if (!armed && !handed.isEmpty() && !related(handed, folder(hit.url))) fresh();
+        manifests.add(hit);
         // Wait a moment: a master playlist usually follows the variant that was asked for first
         if (armed && !pending) {
             pending = true;
@@ -243,7 +341,7 @@ final class Sniffer {
         stale.clear();
         Hit h = last;
         fresh();
-        if (h != null) manifest(h.url, h.dash, h.headers);
+        if (h != null) offer(h, false);
     }
 
     /** HLS before DASH; among HLS the newest master playlist, else the first one asked for. */

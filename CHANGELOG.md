@@ -2,20 +2,21 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.33.0
+## 2.34.0
 
 ### ✨ New
-- **Choose where sites see you from**: Settings, Connection, Route. WARP (the default) shows sites your own country; Opera Europe, Americas or Asia shows them that region instead. Europe is the fastest.
-- **AnantPlayer: Auto, Manual or Off**: Manual still presses Play and accepts a page's cookie and age boxes for you, but the video stays in the site's player until you press the AnantPlayer button. Pick it in Settings or in a page's menu; your earlier on or off choice carries over.
-- **A social site's short-video viewer on the remote**: Up and Down go to the next and previous video, Left and Right seek, OK plays or pauses, and the cursor hides while you watch. More videos keep coming as you go, the video fills a TV screen, and AnantPlayer stays on Manual there.
-- **Swipe the big picture on Home** (phone) for the next or the previous title.
+- **A Kids tab**: films rated for all ages and children's shows, your country's live kids channels, studios, film series, and all the films as a grid that keeps loading.
+- **Film series** on Movies and Kids: Marvel, Harry Potter, Spider-Man, Jurassic Park, Kung Fu Panda, Minions and over a hundred more. More opens them all: the popular ones first, then by kind.
+- **Genres on the Anime tab**: 27 of them, each with its own New, Top rated, Classics and Popular.
+- **Ambient light in the player**: the empty strips around a wide film glow in the colors of the picture next to them. On a TV that is slow to read a 4K picture, the colors come from the film's smallest version, so the film stays smooth; if the light runs ahead or behind there, More, Light timing moves it in steps of 0.05 s. Off under More, Ambient light (off from the start on 1 GB TVs).
+- **When it ends**: the player says "Ends at 9:40 PM" under the title (#53), and Continue watching says how much is left.
 
 ### 🔧 Changed
-- **App language**: when your device's first language is not one the app has, the app is in English. It used to take the next language on the device's list (#56).
-- **Pages see a Chrome browser**: what the app tells pages about itself now names Chrome, as its user agent does, not "Android WebView".
+- **Seeking shows only the time**, not all the controls.
+- **A studio or a film series opens as a grid.**
+- **Continue watching on Home** shows the newest 10, and More opens all of them as a grid.
 
 ### 🐛 Fixed
-- **A swipe on Home's big picture** opened the title on it (#55).
-- **A fake video played instead of the film** on sites that hand players a decoy playlist: the decoy is skipped.
-- **On a social site, taps did nothing and videos paused and muted** after a second.
-- **Videos marked sensitive on a social site** play without its age check (AgebypassX, MIT licence).
+- **Sound over a black picture, or a picture without sound,** after changing the language or the quality on a site.
+- **Streams of a sports site refused by its server** (#58).
+- **Crop and Stretch hitched** every two seconds.

@@ -25,6 +25,9 @@
     <string name="player_zoom_fill">Recortar</string>
     <string name="player_zoom_stretch">Esticar</string>
     <string name="player_zoom_now">Zoom · %1$s</string>
+    <string name="player_ambient_now">Luz ambiente: %1$s</string>
+    <string name="player_light_timing">Sincronia da luz</string>
+    <string name="player_light_timing_help">"− atrasa a luz, + adianta."</string>
     <string name="player_debug_now">Sobreposição de depuração: %1$s</string>
     <string name="player_zoom_say">Zoom: %1$s</string>
     <string name="player_restart">Assistir do início</string>
@@ -137,4 +140,5 @@
     <string name="cast_ask_decline">Recusar</string>
     <string name="cast_declined">A TV recusou</string>
     <string name="player_reconnecting">Reconectando… (%1$d de %2$d)</string>
+    <string name="player_ends_at">Termina às %1$s</string>
 </resources>

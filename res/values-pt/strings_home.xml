@@ -242,6 +242,7 @@
     <string name="home_animation">Animação</string>
     <string name="home_kids">Infantil</string>
     <string name="home_studios">Estúdios</string>
+    <string name="home_film_series">Sagas de filmes</string>
     <string name="home_top_rated">Mais bem avaliados</string>
     <string name="home_classics">Clássicos</string>
     <string name="home_language_sites">Sites em %1$s</string>
@@ -262,4 +263,6 @@
     <string name="aio_help">O seu próprio link do AIOMetadata (da página Configure): as páginas de títulos usam as imagens, o logo, o elenco e a classificação etária dele, e o Início mostra os catálogos dele. Vazio: a configuração pública do app.</string>
     <string name="aio_bad">Não foi possível usar este link. Cole o link do manifesto que o AIOMetadata mostrou ao salvar sua configuração.</string>
     <string name="aio_default">Integrado</string>
+    <string name="home_min_left">Faltam %1$d min</string>
+    <string name="home_hour_min_left">Faltam %1$d h %2$d min</string>
 </resources>
