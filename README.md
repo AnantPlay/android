@@ -28,13 +28,16 @@
 ## What it does
 
 **Watch**
-- Opens the sites you add, finds the video a page starts and plays it in **AnantPlayer**, a hardware-accelerated player. Prefer the site's own player? Turn AnantPlayer off in Settings or from the player
+- Opens the sites you add, finds the video a page starts and plays it in **AnantPlayer**, a hardware-accelerated player. On Auto it opens by itself, on Manual when you press its button, and Off leaves you the site's own player
 - The site's servers, qualities, episodes and languages (Sub / Dub on anime) become player buttons; Previous / Next episode, skip intro, speed, zoom, volume and dialog boost, picture in picture
-- Resumes where you stopped, on any site; Continue watching opens the title with Resume and Restart
+- **Ambient light**: the empty strips around a wide film glow in the colors of the picture next to them
+- Resumes where you stopped, on any site, in the language you picked for that title; Continue watching says how much is left, and the player says when the film ends
 
 **Find**
-- Home, Movies, TV, Anime and Sports tabs: new and popular titles in your country's languages, streaming services, studios and a kids section; only titles that are already out
-- Language and genre chips that work together; one search for titles, channels and sites, by typing or by voice
+- Home, Movies, TV, Anime, Kids and Sports tabs: new, popular, top rated and classic titles in your country's languages, streaming services and studios; only titles that are already out
+- **Film series** as one tile each, hundreds of them: Marvel, Harry Potter, American Pie, Scary Movie, Wrong Turn, Dhoom and more, by kind
+- **Kids tab**: films rated for all ages, children's shows, film series and your country's live kids channels
+- Language and genre chips that work together, with 27 genres for anime; one search for titles, film series, channels and sites, by typing or by voice
 - Title pages with ratings, cast, age rating, trailer and similar titles; pick the site to watch on, your most used first
 - Live sports: what is on now and what is coming up
 - Favorites and My list
@@ -50,8 +53,9 @@
 
 **Sites and network**
 - Works with a TV remote (focus or pointer) and with touch
-- Blocks ads, pop-ups and redirects; **Light pages** skips GIFs, background clips and page animation so sites open faster on weak TVs
-- Optional in-app Cloudflare WARP for blocked sites: no VPN permission, no root
+- Blocks ads, pop-ups and redirects; **Light pages** skips GIFs, background clips and page animation so sites open faster on weak TVs, and the app gets lighter by itself on 1 GB TVs
+- Optional in-app route for blocked sites: Cloudflare WARP, or Opera in Europe, the Americas or Asia. No VPN permission, no root
+- Fixes for a site arrive on their own, without an app update
 
 **Yours**
 - Ships with no sites or channels: you add sources in *Settings, Sources*, or your own site or index

@@ -36,6 +36,7 @@ final class History {
         boolean done;           // that episode was watched to the credits (pos is 0 then, as it is for one just started)
         String id = "", type = "", tmdb = "";   // the catalog's title, when it was played from there: the card opens its title page
         boolean anime;
+        String audio = "", audioLang = "";   // the language picked for it last ("Hindi", "Dub") and its code when it is a track of the stream ("hi")
     }
 
     static boolean isContent(String url) {
@@ -71,6 +72,8 @@ final class History {
                 e.type = o.optString("type");
                 e.tmdb = o.optString("tmdb");
                 e.anime = o.optBoolean("anime");
+                e.audio = o.optString("audio");
+                e.audioLang = o.optString("audioLang");
                 out.add(e);
             }
         } catch (JSONException ignored) { }
@@ -84,7 +87,8 @@ final class History {
                 a.put(new JSONObject().put("site", e.site).put("siteUrl", e.siteUrl).put("title", e.title).put("url", e.url)
                     .put("image", e.image).put("episode", e.episode).put("time", e.time)
                     .put("pos", e.pos).put("dur", e.dur).put("posEp", e.posEpisode).put("posAt", e.posAt).put("done", e.done)
-                    .put("id", e.id).put("type", e.type).put("tmdb", e.tmdb).put("anime", e.anime));
+                    .put("id", e.id).put("type", e.type).put("tmdb", e.tmdb).put("anime", e.anime)
+                    .put("audio", e.audio).put("audioLang", e.audioLang));
         } catch (JSONException ignored) { }
         App.prefs.edit().putString("history", a.toString()).apply();
     }
@@ -170,6 +174,23 @@ final class History {
             if (byName == null && e.id.isEmpty() && name != null && !name.isEmpty() && same(e.title).equals(same(name))) byName = e;   // never another title's card of the same name
         }
         return byName;
+    }
+
+    /** The card of a page's title: by the catalog's id, else by the name in the page's title; null when there is none. */
+    static Entry card(List<Entry> list, String site, String rawTitle, String id) {
+        for (Entry e : list) if (id != null && !id.isEmpty() && id.equals(e.id)) return e;
+        String title = site == null || rawTitle == null ? "" : titleOf(rawTitle, site);
+        return title.isEmpty() ? null : find(list, null, title);
+    }
+
+    /** The language picked while this title plays: it starts in it when it is resumed, and so do its next episodes. */
+    static void saveAudio(String site, String rawTitle, String id, String label, String lang) {
+        List<Entry> list = list();
+        Entry e = card(list, site, rawTitle, id);
+        if (e == null) return;
+        e.audio = label;
+        e.audioLang = lang;
+        save(list);
     }
 
     /** Remembers where the player is in this page's title, so another stream of it (a new server, tomorrow) carries on there. */

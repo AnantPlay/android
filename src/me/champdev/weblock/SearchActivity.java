@@ -236,16 +236,25 @@ public class SearchActivity extends Home {
         String q = query.trim();
         boolean pending = q.length() >= 2 && !titlesFor.equals(q);
         boolean haveTitles = titlesFor.equals(q) && !titles.isEmpty(), failed = titlesFor.equals(q) && titlesFailed;
+        // Film series: one with that name goes first, one that only holds such a film ("goblet of fire" finds Harry Potter) under the titles
+        List<Catalog.Brand> series = Catalog.brandsNow("filmseries");
+        if (series == null) Catalog.lane.execute(() -> { boolean any = !Catalog.brands("filmseries").isEmpty(); if (any) runOnUiThread(() -> { if (query.trim().equals(q) && !isFinishing()) showResults(); }); });
+        else {
+            series.addAll(Catalog.brandsNow("kidseries"));
+            series = Catalog.findSeries(series, q);
+        }
+        boolean haveSeries = series != null && !series.isEmpty(), named = haveSeries && Catalog.says(series.get(0).keys[0], Catalog.searchKey(q).trim().split(" "));
+        if (named) seriesRow(series);
         if (pending) {
             results.addView(heading(App.t(R.string.search_movies_series)));
             results.addView(searching());
         } else if (haveTitles) {
             // One sideways row each, so channels and sites below stay in view
-            for (boolean series : new boolean[]{false, true}) {
+            for (boolean shows : new boolean[]{false, true}) {
                 List<Catalog.Title> kind = new ArrayList<>();
-                for (Catalog.Title t : titles) if (t.series() == series) kind.add(t);
+                for (Catalog.Title t : titles) if (t.series() == shows) kind.add(t);
                 if (kind.isEmpty()) continue;
-                String name = App.t(series ? R.string.search_series_n : R.string.search_movies_n, kind.size());
+                String name = App.t(shows ? R.string.search_series_n : R.string.search_movies_n, kind.size());
                 results.addView(heading(name));
                 posterRow(row(results), query, kind);
             }
@@ -253,6 +262,7 @@ public class SearchActivity extends Home {
             results.addView(heading(App.t(R.string.search_movies_series)));
             results.addView(note(App.t(R.string.search_catalog_failed)));
         }
+        if (haveSeries && !named) seriesRow(series);
         // IPTV channels whose name, group or list has every typed word (plain contains: there are thousands)
         List<Iptv.Channel> chans = new ArrayList<>();
         for (Iptv.Channel c : Iptv.list("all", "")) {
@@ -262,7 +272,7 @@ public class SearchActivity extends Home {
             if (all) chans.add(c);
         }
 
-        if (seen.isEmpty() && found.isEmpty() && chans.isEmpty() && !haveTitles && !pending && !failed) {
+        if (seen.isEmpty() && found.isEmpty() && chans.isEmpty() && !haveSeries && !haveTitles && !pending && !failed) {
             TextView none = text(App.t(R.string.search_nothing, q), sp(16, 14), MUTED, false);
             none.setPadding(dp(4), dp(16), 0, 0);
             results.addView(none);
@@ -295,6 +305,13 @@ public class SearchActivity extends Home {
             Grid grid = new Grid(results);
             for (Sites.Site s : cut ? found.subList(0, MAX_SITES) : found) grid.add(s);
         }
+    }
+
+    void seriesRow(List<Catalog.Brand> series) {
+        results.addView(heading(App.t(R.string.home_film_series)));
+        LinearLayout row = row(results);
+        for (Catalog.Brand b : series.subList(0, Math.min(rowMax(), series.size()))) row.addView(brandTile(new String[]{b.list, b.id, b.name, b.color, b.image}));
+        if (firstCard == null) firstCard = row.getChildAt(0);
     }
 
     /** Asks the catalog for movies and series matching what is typed (after a short pause), then redraws. */

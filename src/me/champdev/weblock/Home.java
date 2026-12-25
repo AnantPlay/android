@@ -88,6 +88,7 @@ public class Home extends Activity {
         seen.addOnScrollChangedListener(this::checkLazy);
         seen.addOnGlobalLayoutListener(this::checkLazy);
         if (state == null && getClass() == Home.class) App.io.execute(Home::trimImages);
+        if (Catalog.brandLists == null) Catalog.lane.execute(() -> Catalog.brands("studios"));   // read ahead: the studios and film series are there when their tab opens
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         ScrollView sv = page = new ScrollView(this);
@@ -1220,7 +1221,7 @@ public class Home extends Activity {
         for (String[] s : Catalog.services(App.region()))
             row.addView(brandChip(s[1], s[2], v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", s[0]).putExtra("kind", "movie"))));
         final int id = built;
-        whenNear((View) row.getParent(), () -> App.io.execute(() -> {
+        whenNear((View) row.getParent(), () -> Catalog.lane.execute(() -> {
             List<String[]> chips = new ArrayList<>();   // {list, brand, name, color}
             for (Catalog.Brand b : Catalog.brands("studios")) chips.add(new String[]{"studios", b.id, b.name, b.color});
             for (String[] o : java.util.Arrays.asList(KIDS).subList(0, 6)) for (Catalog.Brand b : Catalog.brands(o[0])) if (b.id.equals(o[1]) && !o[0].equals("studios")) chips.add(new String[]{o[0], b.id, b.name, b.color});
@@ -1270,29 +1271,54 @@ public class Home extends Activity {
         View h = heading(name, sub);
         col.addView(h);
         LinearLayout row = row();
-        row.setMinimumHeight(dp(list.endsWith("series") && !App.lowRam() ? SERIES_H : App.tv ? 64 : 54));
+        List<String[]> now = brandTiles(list, only, false);
+        if (now != null) { fillBrands(h, row, list, only == null, now); return; }
+        // The first start: the row keeps its place with quiet tiles, the first of them holds the remote until the real ones are here
+        boolean wide = list.endsWith("series") && !App.lowRam();
+        for (int i = 0; i < 8; i++) {
+            View v = new View(this);
+            v.setLayoutParams(wide ? cardParams(SERIES_W, SERIES_H) : cardParams(App.tv ? 160 : 124, App.tv ? 64 : 54));
+            v.setBackground(rounded(CARD, dp(12)));
+            if (i == 0 && App.tv) focusable(v, dp(12));
+            row.addView(v);
+        }
         final int id = built;
-        whenNear((View) row.getParent(), () -> App.io.execute(() -> {
-            List<String[]> tiles = new ArrayList<>();   // {list, brand, name, color, picture}
-            if (only == null) for (Catalog.Brand b : Catalog.brands(list)) tiles.add(new String[]{list, b.id, b.name, b.color, b.image});
-            else {
-                java.util.Map<String, List<Catalog.Brand>> lists = new HashMap<>();   // each list read once
-                for (String[] o : only) for (Catalog.Brand b : lists.computeIfAbsent(o[0], Catalog::brands)) if (b.id.equals(o[1])) tiles.add(new String[]{o[0], b.id, b.name, b.color, b.image});
-            }
-            runOnUiThread(() -> {
-                if (id != built) return;
-                if (tiles.isEmpty()) { col.removeView(h); col.removeView((View) row.getParent()); return; }
-                boolean more = only == null && list.endsWith("series") && tiles.size() > rowMax();   // the film series: the first ones, then More opens all as a grid
-                for (String[] t : more ? tiles.subList(0, rowMax()) : tiles) {
-                    View.OnClickListener open = v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", t[0]).putExtra("brand", t[1]));
-                    row.addView(t[4].isEmpty() || App.lowRam() ? platformTile(t[2], t[3], open) : seriesTile(t[2], t[4], SERIES_W, open));
-                }
-                if (!more) return;
-                View all = moreCard(v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", list)));
-                all.setLayoutParams(cardParams(SERIES_W, App.lowRam() ? App.tv ? 64 : 54 : SERIES_H));
-                row.addView(all);
-            });
-        }));
+        Catalog.lane.execute(() -> {
+            List<String[]> tiles = brandTiles(list, only, true);
+            runOnUiThread(() -> { if (id == built && !isFinishing()) fillBrands(h, row, list, only == null, tiles); });
+        });
+    }
+
+    /** {list, brand, name, color, picture} of a row's tiles; null when the file has to be read first and `wait` is off. */
+    static List<String[]> brandTiles(String list, String[][] only, boolean wait) {
+        List<String[]> tiles = new ArrayList<>();
+        for (String[] o : only == null ? new String[][]{{list, null}} : only) {
+            List<Catalog.Brand> brands = wait ? Catalog.brands(o[0]) : Catalog.brandsNow(o[0]);
+            if (brands == null) return null;
+            for (Catalog.Brand b : brands) if (o[1] == null || b.id.equals(o[1])) tiles.add(new String[]{o[0], b.id, b.name, b.color, b.image});
+        }
+        return tiles;
+    }
+
+    void fillBrands(View head, LinearLayout row, String list, boolean whole, List<String[]> tiles) {
+        if (tiles.isEmpty()) { col.removeView(head); col.removeView((View) row.getParent()); return; }
+        int quiet = row.getChildCount();
+        boolean held = row.hasFocus();
+        boolean more = whole && list.endsWith("series") && tiles.size() > rowMax();   // the film series: the first ones, then More opens all as a grid
+        for (String[] t : more ? tiles.subList(0, rowMax()) : tiles) row.addView(brandTile(t));
+        if (more) {
+            View all = moreCard(v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", list)));
+            all.setLayoutParams(cardParams(SERIES_W, App.lowRam() ? App.tv ? 64 : 54 : SERIES_H));
+            row.addView(all);
+        }
+        if (held) row.getChildAt(quiet).requestFocus();
+        row.removeViews(0, quiet);
+    }
+
+    /** A brand's tile ({list, brand, name, color, picture}): its picture when it has one, else its name in its color. */
+    View brandTile(String[] t) {
+        View.OnClickListener open = v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", t[0]).putExtra("brand", t[1]));
+        return t[4].isEmpty() || App.lowRam() ? platformTile(t[2], t[3], open) : seriesTile(t[2], t[4], SERIES_W, open);
     }
 
     static final int SERIES_W = App.tv ? 176 : 148, SERIES_H = SERIES_W * 9 / 16;
@@ -1500,7 +1526,7 @@ public class Home extends Activity {
         brandRow(App.t(R.string.home_film_series), "", "kidseries", null);
         col.addView(low);
         focusFirst = App.tv && !skipFocus;
-        App.io.execute(() -> {
+        Catalog.lane.execute(() -> {
             List<Catalog.Brand> file = Catalog.brands("kidstab");
             runOnUiThread(() -> {
                 if (id != built) return;
@@ -1508,6 +1534,7 @@ public class Home extends Activity {
                 if (file.isEmpty()) { top.addView(note(App.t(R.string.home_catalog_offline))); return; }
                 Catalog.Brand b = file.get(0);
                 String films = App.t(R.string.home_tab_movies), shows = App.t(R.string.home_tab_tv);
+                firstCard = null;   // the remote opens on New, not on the channel row that was here before it
                 kidsRow(top, b, R.string.home_new, films, "movie", "new");
                 kidsRow(top, b, R.string.home_new, shows, "series", "new");
                 kidsRow(top, b, R.string.home_popular, films, "movie", "popular");

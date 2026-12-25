@@ -1342,11 +1342,13 @@ public class PlayerActivity extends Activity {
         // Its own audio session from the start, so the boosts attach to this video only (session 0 would be all of the phone's sound)
         player.setAudioSessionId(((AudioManager) getSystemService(AUDIO_SERVICE)).generateAudioSessionId());
         applyBoost(false);
+        ownAudio = getIntent().hasExtra("mime") ? null : History.card(History.list(), getIntent().getStringExtra("site"), getIntent().getStringExtra("pageTitle"), getIntent().getStringExtra("imdb"));
+        if (ownAudio != null && ownAudio.audio.isEmpty()) ownAudio = null;
         // Side-loaded subtitles stay off until picked on the Subtitles button. Audio: the language set in Settings or last picked on
         // the Audio button (a dub the stream offers), else the device's; "Original" keeps whatever the stream marks as its default.
         // Quality: Auto stops at what this device plays smoothly (maxHeight); a quality picked by hand is not limited
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-            .setPreferredAudioLanguages(firstAudio(getIntent().getStringExtra("audio"))).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
+            .setPreferredAudioLanguages(firstAudio(ownAudio != null && !ownAudio.audioLang.isEmpty() ? ownAudio.audioLang : getIntent().getStringExtra("audio"))).setMaxVideoSize(Integer.MAX_VALUE, maxHeight(this)).build());
         player.addAnalyticsListener(stats);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
@@ -1400,7 +1402,7 @@ public class PlayerActivity extends Activity {
                 refreshChips();
             }
 
-            @Override public void onTracksChanged(Tracks t) { refreshChips(); }
+            @Override public void onTracksChanged(Tracks t) { restoreAudio(t); refreshChips(); }
 
             @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) { refreshChips(); }
 
@@ -2140,10 +2142,39 @@ public class PlayerActivity extends Activity {
             if (type == C.TRACK_TYPE_TEXT) syncFor(picks.get(i) == null ? null : picks.get(i).mediaTrackGroup.getFormat(picks.get(i).trackIndices.get(0)));
             // A language picked for the audio becomes the one every next video starts in, when it has it
             if (type == C.TRACK_TYPE_AUDIO && picks.get(i) != null) {
-                String lang = picks.get(i).mediaTrackGroup.getFormat(picks.get(i).trackIndices.get(0)).language;
-                if (lang != null && !lang.isEmpty() && !lang.equals("und")) App.prefs.edit().putString("audioLang", lang).apply();
+                String lang = langs.get(i).equals("und") ? "" : langs.get(i), called = lang.isEmpty() ? plain.get(i) : new Locale(lang).getDisplayLanguage(Locale.ENGLISH);
+                if (!lang.isEmpty()) App.prefs.edit().putString("audioLang", lang).apply();
+                keepAudio(called, lang);
+                if (WebActivity.active != null) WebActivity.active.trackPicked(called);
             }
         });
+    }
+
+    History.Entry ownAudio;   // this title's card, when a language was picked for it before; null once it was looked at
+
+    void keepAudio(String label, String lang) {
+        savePosition();   // makes the title's card when it has none yet (it comes after 10 s of play)
+        Intent in = getIntent();
+        History.saveAudio(in.getStringExtra("site"), in.getStringExtra("pageTitle"), in.getStringExtra("imdb"), label, lang);
+    }
+
+    /** At the start: the track picked for this title before, when only its name tells it apart (a stream that gives its tracks no language code). */
+    void restoreAudio(Tracks tracks) {
+        if (ownAudio == null || !tracks.containsType(C.TRACK_TYPE_AUDIO)) return;
+        History.Entry own = ownAudio;
+        ownAudio = null;
+        if (!own.audioLang.isEmpty()) return;   // the player started in it by its code
+        int n = 0;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int t = 0; t < g.length; t++) {
+                if (!g.isTrackSupported(t)) continue;
+                if (!labelOf(g.getTrackFormat(t), R.string.player_audio_n, ++n).equalsIgnoreCase(own.audio)) continue;
+                if (!g.isTrackSelected(t)) player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO).addOverride(new TrackSelectionOverride(g.getMediaTrackGroup(), t)).build());
+                return;
+            }
+        }
     }
 
     // ---- seasons and episodes ----
@@ -2644,6 +2675,7 @@ public class PlayerActivity extends Activity {
         WebActivity page = WebActivity.active;
         if (page == null) return;
         page.rememberAudio(label);
+        keepAudio(label, "");
         carryMs = player.getCurrentPosition();   // the same episode in the other language: carry on from here
         carryAt = SystemClock.elapsedRealtime();
         if (!key.isEmpty()) {

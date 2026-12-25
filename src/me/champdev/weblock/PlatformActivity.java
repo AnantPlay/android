@@ -50,7 +50,7 @@ public class PlatformActivity extends Home {
         LinearLayout brands = new LinearLayout(this);
         brands.setOrientation(LinearLayout.VERTICAL);
         col.addView(brands);
-        App.io.execute(() -> {
+        Catalog.lane.execute(() -> {
             List<Catalog.Brand> list = Catalog.brands(id);
             runOnUiThread(() -> {
                 if (at != built || list.isEmpty()) return;
@@ -149,35 +149,50 @@ public class PlatformActivity extends Home {
     }
 
     /**
-     * Every film series of a list ("filmseries", "kidseries") as grids of pictures: Popular (the file's own order, as in the row
-     * that led here), then one per kind the file gives them, the most voted series first. A list without kinds is one grid.
+     * Every film series of a list ("filmseries", or the children's "kidseries") as grids of pictures: Popular (the file's own
+     * order, as in the row that led here), then one per kind the file gives them, the most voted series first. A list without
+     * kinds is one grid.
      */
     void allSeries(String list, int at) {
         col.addView(heading(App.t(R.string.home_film_series), list.equals("kidseries") ? App.t(R.string.home_kids) : ""));
         focusFirst = App.tv && !skipFocus;
-        App.io.execute(() -> {
-            List<Catalog.Brand> all = Catalog.brands(list), kids = list.equals("filmseries") ? Catalog.brands("kidseries") : new ArrayList<>();
+        List<Catalog.Brand> now = Catalog.brandsNow(list);
+        if (now != null) { showSeries(list, now); return; }
+        LinearLayout quiet = new LinearLayout(this);   // the first start: blocks where the tiles will be
+        quiet.setOrientation(LinearLayout.VERTICAL);
+        col.addView(quiet);
+        Grid grid = new Grid(quiet, across(5, 2, 200));
+        for (int i = 0; i < 4 * grid.cols; i++) {
+            android.view.View v = new android.view.View(this);
+            v.setLayoutParams(cardParams(grid.cell, grid.cell * 9 / 16));
+            v.setBackground(rounded(CARD, dp(12)));
+            grid.add(v);
+        }
+        Catalog.lane.execute(() -> {
+            List<Catalog.Brand> all = Catalog.brands(list);
             runOnUiThread(() -> {
                 if (at != built) return;
-                if (all.isEmpty()) { col.addView(note(App.t(R.string.home_catalog_offline))); return; }
-                Map<String, List<Catalog.Brand>> parts = new java.util.LinkedHashMap<>();
-                for (Catalog.Brand b : all) if (!b.genre.isEmpty()) parts.computeIfAbsent(b.genre, k -> new ArrayList<>()).add(b);
-                for (List<Catalog.Brand> l : parts.values()) l.sort((x, y) -> y.votes() - x.votes());
-                if (parts.isEmpty()) seriesGrid(list, all);
-                else {
-                    col.addView(heading(App.t(R.string.home_popular), ""));
-                    seriesGrid(list, all.subList(0, Math.min(15, all.size())));
-                }
-                if (!kids.isEmpty()) {
-                    col.addView(heading(App.t(R.string.home_kids), ""));
-                    seriesGrid("kidseries", kids);
-                }
-                for (Map.Entry<String, List<Catalog.Brand>> p : parts.entrySet()) {
-                    col.addView(heading(p.getKey(), ""));
-                    seriesGrid(list, p.getValue());
-                }
+                col.removeView(quiet);
+                showSeries(list, all);
             });
         });
+    }
+
+    void showSeries(String list, List<Catalog.Brand> all) {
+        if (all.isEmpty()) { col.addView(note(App.t(R.string.home_catalog_offline))); return; }
+        Map<String, List<Catalog.Brand>> parts = new java.util.LinkedHashMap<>();
+        for (Catalog.Brand b : all) if (!b.genre.isEmpty()) parts.computeIfAbsent(b.genre, k -> new ArrayList<>()).add(b);
+        for (List<Catalog.Brand> l : parts.values()) l.sort((x, y) -> y.votes() - x.votes());
+        if (parts.isEmpty()) seriesGrid(list, all);
+        else {
+            col.addView(heading(App.t(R.string.home_popular), ""));
+            seriesGrid(list, all.subList(0, Math.min(15, all.size())));
+        }
+        for (Map.Entry<String, List<Catalog.Brand>> p : parts.entrySet()) {
+            col.addView(heading(p.getKey(), ""));
+            seriesGrid(list, p.getValue());
+        }
+        col.post(this::checkLazy);
     }
 
     /** Home's Continue watching, all of it as a grid. */
@@ -195,12 +210,26 @@ public class PlatformActivity extends Home {
         if (App.tv && first != null && !skipFocus && !first.requestFocus()) col.post(first::requestFocus);
     }
 
+    /** Rows of tiles. Each has its height from the start and gets its tiles when it is on screen or half a screen from it. */
     void seriesGrid(String list, List<Catalog.Brand> some) {
-        Grid grid = new Grid(col, across(5, 2, 200));
-        for (Catalog.Brand b : some) {
-            android.view.View tile = seriesTile(b.name, b.image, grid.cell, v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", list).putExtra("brand", b.id)));
-            grid.add(tile);
-            if (firstCard == null) focusContent(tile);
+        int cols = across(5, 2, 200);
+        boolean top = firstCard == null;   // the page's first rows are there at once
+        for (int i = 0; i < some.size(); i += cols) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.VERTICAL);
+            Grid grid = new Grid(line, cols);
+            col.addView(line, new LinearLayout.LayoutParams(-1, dp(grid.cell * 9 / 16) + grid.gap));
+            List<Catalog.Brand> part = some.subList(i, Math.min(some.size(), i + cols));
+            Runnable fill = () -> {
+                for (Catalog.Brand b : part) {
+                    android.view.View tile = seriesTile(b.name, b.image, grid.cell, v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", list).putExtra("brand", b.id)));
+                    grid.add(tile);
+                    if (firstCard == null) focusContent(tile);
+                }
+            };
+            // The row the remote was on is there at once too: the same series can sit in Popular and in its kind
+            if (top && i < 4 * cols || focusPath != null && focusPath[0] == col.indexOfChild(line)) fill.run();
+            else lazy.add(new Object[]{line, fill});
         }
     }
 
@@ -208,7 +237,7 @@ public class PlatformActivity extends Home {
         TextView title = text("", sp(26, 22), TEXT, true);
         title.setPadding(0, 0, 0, dp(6));
         col.addView(title);
-        App.io.execute(() -> {
+        Catalog.lane.execute(() -> {
             Catalog.Brand found = null;
             for (Catalog.Brand b : Catalog.brands(platform)) if (b.id.equals(brand)) found = b;
             final Catalog.Brand b = found;

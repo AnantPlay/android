@@ -50,6 +50,14 @@ public class HistoryTest {
         check("not in the list", History.resume(java.util.Collections.singletonList(w), "Show", eps), null);
         w.title = "Other"; w.episode = "S1 E2";
         check("another title", History.resume(java.util.Collections.singletonList(w), "Show", eps), null);
+        // the language picked for a title is found by the catalog's id, else by the page's title on any site
+        History.Entry h = new History.Entry();
+        h.title = "Jawan"; h.site = "One"; h.id = "tt15354916"; h.audio = "Hindi";
+        java.util.List<History.Entry> cards = java.util.Collections.singletonList(h);
+        check("card by id", History.card(cards, "Two", "Something else", "tt15354916") == h, true);
+        check("card by name, another site", History.card(cards, "Two", "Watch Jawan (2023) | Two", "") == h, true);
+        check("card of another title", History.card(cards, "Two", "Watch Pathaan | Two", null), null);
+        check("no title yet", History.card(cards, "Two", null, null), null);
         System.out.println(fails == 0 ? "all passed" : fails + " failed");
         if (fails > 0) System.exit(1);
     }

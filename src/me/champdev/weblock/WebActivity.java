@@ -762,12 +762,25 @@ public class WebActivity extends Activity {
         App.prefs.edit().putString("siteAudio:" + siteKey(), label).apply();
     }
 
+    /** A sound track of the stream was picked in the player: an older pick from the site's own list no longer wins over it (Sub / Dub stays). */
+    void trackPicked(String name) {
+        String key = "siteAudio:" + siteKey(), old = App.prefs.getString(key, "");
+        if (!old.isEmpty() && !old.matches("(?i).*\\b(sub|dub|raw).*")) App.prefs.edit().putString(key, name).apply();
+    }
+
+    /** The language picked last for the title on this page, "" when none was. */
+    String titleAudio() {
+        History.Entry e = History.card(History.list(), site, String.valueOf(web.getTitle()), getIntent().getStringExtra("imdb"));
+        return e == null ? "" : e.audio;
+    }
+
     /**
      * A site that offers Sub and Dub (a language to pick before the server) starts in its own default: if you picked another one
      * before, press it now, before the stream goes to the player. If the stream does not change in a few seconds, put it back.
      */
     boolean tryPreferredAudio() {
-        String picked = App.prefs.getString("siteAudio:" + siteKey(), ""), url = String.valueOf(web.getUrl());
+        String picked = App.prefs.getString("siteAudio:" + siteKey(), ""), url = String.valueOf(web.getUrl()), title = titleAudio();
+        for (String[] v : audios.values()) if (!title.isEmpty() && v[0].equalsIgnoreCase(title)) picked = v[0];   // this title's own pick, over the site's last one
         // never picked on this site: the audio language from Settings (a site's English / Hindi / ... list)
         if (picked.isEmpty()) for (String[] v : audios.values()) if (PlayerActivity.preferredLanguage(v[0])) { picked = v[0]; break; }
         final String want = picked;
@@ -808,7 +821,8 @@ public class WebActivity extends Activity {
         step(App.t(R.string.web_opening_episode, season, episode), App.t(R.string.web_pick_episode, season, episode));
         Catalog.Title t = show;
         String here = web.getUrl(), hereTitle = String.valueOf(web.getTitle());   // read here: the lookup below runs off the main thread
-        String audio = App.prefs.getString("siteAudio:" + siteKey(), "").toLowerCase(java.util.Locale.ROOT).contains("dub") ? "dub" : "sub";
+        String own = titleAudio().toLowerCase(java.util.Locale.ROOT), last = App.prefs.getString("siteAudio:" + siteKey(), "").toLowerCase(java.util.Locale.ROOT);
+        String audio = (own.contains("sub") || own.contains("dub") ? own : last).contains("dub") ? "dub" : "sub";
         App.io.execute(() -> {
             String link = null;
             if (t != null) {

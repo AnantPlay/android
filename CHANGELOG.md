@@ -2,21 +2,16 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.34.1
+## 2.35.0
 
 ### ✨ New
-- **A Kids tab**: films rated for all ages and children's shows, your country's live kids channels, studios, film series, and all the films as a grid that keeps loading.
-- **Film series** on Movies and Kids: Marvel, Harry Potter, Spider-Man, Jurassic Park, Kung Fu Panda, Minions and over a hundred more. More opens them all: the popular ones first, then by kind.
-- **Genres on the Anime tab**: 27 of them, each with its own New, Top rated, Classics and Popular.
-- **Ambient light in the player**: the empty strips around a wide film glow in the colors of the picture next to them. On a TV that is slow to read a 4K picture, the colors come from the film's smallest version, so the film stays smooth; if the light runs ahead or behind there, More, Light timing moves it in steps of 0.05 s. Off under More, Ambient light (off from the start on 1 GB TVs).
-- **When it ends**: the player says "Ends at 9:40 PM" under the title (#53), and Continue watching says how much is left.
+- **Many more film series**: nearly 600 on Movies (American Pie, Scary Movie, Wrong Turn, Charlie's Angels, Sex and the City, 300, spoof movies and more, with new Comedy, Romance, Asian, Anime and War & History sections) and 160 on Kids.
+- **Search finds film series**: by their name, or by a film in them ("goblet of fire" finds Harry Potter).
+- **Each title remembers its language**: a language picked in the player is used again when you resume that title and for its next episodes. A pick made in the first seconds used to be lost, and the site's last pick used to win over the title's own.
 
 ### 🔧 Changed
-- **Seeking shows only the time**, not all the controls.
-- **A studio or a film series opens as a grid.**
-- **Continue watching on Home** shows the newest 10, and More opens all of them as a grid.
+- **Film series page**: children's series are only on the Kids tab, and rows fill as you scroll to them, so the page is smoother and takes less memory.
+- **The Film series and Studios rows** keep their place while they load, instead of turning up late.
 
 ### 🐛 Fixed
-- **Sound over a black picture, or a picture without sound,** after changing the language or the quality on a site.
-- **Streams of a sports site refused by its server** (#58).
-- **Crop and Stretch hitched** every two seconds.
+- **The Kids tab** sometimes opened on the channels instead of New.
