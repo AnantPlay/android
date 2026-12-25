@@ -29,6 +29,12 @@ public class Glow extends View {
     final Shader[] fades = new Shader[4];
     final RectF strip = new RectF();
     boolean lit;   // a frame was read
+    int soft = 2;   // how many of 1080 lines the light fades out over the picture: 36, 8 and 4 looked blurry, none showed as a thin dark line on a TV
+
+    void soft(int lines) {
+        if (soft != lines) invalidate();
+        soft = lines;
+    }
 
     public Glow(Context c) {
         super(c);
@@ -146,7 +152,7 @@ public class Glow extends View {
             c.drawBitmap(strips[i], null, strip, light);
             fade.setShader(fades[i]);
             c.drawRect(strip, fade);
-            float soft = h / 540f;   // 2 of 1080 lines: 36, 8 and 4 looked blurry; none at all showed as a thin dark line on a TV
+            float soft = this.soft * h / 1080f;
             if (i == 0) strip.set(picture.left, picture.top, picture.right, picture.top + soft);
             else if (i == 1) strip.set(picture.left, picture.bottom - soft, picture.right, picture.bottom);
             else if (i == 2) strip.set(picture.left, picture.top, picture.left + soft, picture.bottom);

@@ -2,7 +2,7 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.34.0
+## 2.34.1
 
 ### ✨ New
 - **A Kids tab**: films rated for all ages and children's shows, your country's live kids channels, studios, film series, and all the films as a grid that keeps loading.

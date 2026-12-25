@@ -1392,7 +1392,7 @@ public class PlayerActivity extends Activity {
                 fpsFrames = 0;
                 if (v.width > 0 && v.height > 0) {
                     float ratio = v.width * v.pixelWidthHeightRatio / v.height;
-                    if (Math.abs(ratio - videoRatio) > 0.01f) { barX = barY = -1; barFrames = 0; startBars(); }   // another picture shape: other bars
+                    if (Math.abs(ratio - videoRatio) > 0.01f) { barX = barY = -1; edgeX = new BarEdge(); edgeY = new BarEdge(); exact = -1; exactTries = 0; barFrames = 0; startBars(); }   // another picture shape: other bars
                     videoRatio = ratio;
                 }
                 fit();
@@ -1558,16 +1558,66 @@ public class PlayerActivity extends Activity {
         glow.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) return;
         float bx = bakedX() * vw, by = bakedY() * vh;
-        // A few pixels over the picture, on the sides that have a strip: its own edge is rounded, and often ends in a dark line
-        if (bx + (w - vw) / 2f > 2) bx += bakedX() > 0 ? 6 : 4;
-        if (by + (h - vh) / 2f > 2) by += bakedY() > 0 ? 6 : 4;
+        // A few pixels over the picture, on the sides that have a strip: its own edge is rounded, and often ends in a dark line.
+        // Bars measured to the line need none, the light's soft edge is enough
+        if (bx + (w - vw) / 2f > 2) bx += bakedX() == 0 ? 4 : feed == null && (exact < 0 || exactTall) ? 6 : 0;
+        if (by + (h - vh) / 2f > 2) by += bakedY() == 0 ? 4 : feed == null && (exact < 0 || !exactTall) ? 6 : 0;
+        glow.soft(exact >= 0 ? 1 : 2);
         glow.place((w - vw) / 2f + bx, (h - vh) / 2f + by, (w + vw) / 2f - bx, (h + vh) / 2f - by);
         if (!looping && glow.gap()) startBars();   // the picture no longer fills the screen (a phone turned upright)
     }
 
-    float bakedX() { return barFrames < 10 || barX < 0.02f ? 0 : barX; }
+    float bakedX() { return barFrames < 10 || barX < 0.02f ? 0 : exact >= 0 && !exactTall ? exact : barX; }
 
-    float bakedY() { return barFrames < 10 || barY < 0.02f ? 0 : Math.min(barY, 0.2f); }
+    float bakedY() { return barFrames < 10 || barY < 0.02f ? 0 : exact >= 0 && exactTall ? exact : Math.min(barY, 0.2f); }
+
+    float exact = -1, exactFor;   // the bars to the line, from one look at the picture itself, and what the many small readings said then
+    boolean exactTall, onEdge;   // above and below (or beside); the last reading showed the picture right up to the bars
+    int exactTries, exactOf;   // exactOf: the height of the quality it was seen in, the others can have other bars
+    long exactAt;
+
+    /** One look at the picture itself, every line of it, once the bars are known: the light then ends where the picture starts. True when it looked. */
+    boolean exact() {
+        boolean tall = bakedY() > 0;
+        long now = android.os.SystemClock.uptimeMillis();
+        int of = player.getVideoSize().height;
+        if (of != exactOf || exact >= 0 && Math.abs((exactTall ? barY : barX) - exactFor) > 0.006f) {   // another quality, or the bars changed
+            boolean had = exact >= 0;
+            exact = -1;
+            exactTries = 0;
+            exactAt = now + 1000;   // the first frames of the new one
+            exactOf = of;
+            if (had) fit();
+        }
+        if (exact >= 0 || exactTries >= 4 && slowReads() || now < exactAt || !onEdge || !tall && bakedX() == 0) return false;
+        if (zoom != 0 || onTexture || inPip || !player.isPlaying() || copying || busy() || controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus()) return false;
+        if (surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return false;
+        exactTries++;
+        exactAt = now + 10000;   // a TV needs 0.6 s for it on a 4K film: seldom
+        copying = true;
+        float about = tall ? barY : barX;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(tall ? 96 : 1920, tall ? 1080 : 96, android.graphics.Bitmap.Config.ARGB_8888);
+        android.view.Surface from = surface.getHolder().getSurface();
+        framesOn.post(() -> {
+            try {
+                android.view.PixelCopy.request(from, b, res -> {
+                    copying = false;
+                    if (res != android.view.PixelCopy.SUCCESS) return;
+                    int w = b.getWidth(), h = b.getHeight(), px[] = new int[w * h], lit[] = new int[tall ? h : w];
+                    b.getPixels(px, 0, w, 0, 0, w, h);
+                    for (int i = 0; i < px.length; i++) if (lit(px[i])) lit[tall ? i / w : i % w]++;
+                    float bar = BarEdge.exact(lit, 96, about);
+                    if (bar >= 0) runOnUiThread(() -> { if (exactOf != of) return; exact = bar; exactFor = about; exactTall = tall; fit(); });
+                }, framesOn);
+            } catch (RuntimeException e) { copying = false; }   // a protected video
+        });
+        return true;
+    }
+
+    /** Debug: where the light ends, in thousandths of the picture, and how that is known. */
+    String edge() { return Math.round((bakedY() > 0 ? bakedY() : bakedX()) * 1000) + (exact >= 0 ? " exact" : " about, " + exactTries + " looks"); }
+
+    static boolean lit(int p) { return (p >> 16 & 255) + (p >> 8 & 255) + (p & 255) > 3 * 28; }
 
     /**
      * A small copy of the frame, over and over: to find the bars (the smallest seen is kept, since a dark scene shows more black than there
@@ -1581,7 +1631,9 @@ public class PlayerActivity extends Activity {
             if (!looping) { dropFeed(); return; }
             App.main.postDelayed(this, zoom == 0 ? glow.gap() ? READ_MS : barFrames < 10 ? 500 : 1000 : barFrames < 20 ? 2000 : 10000);   // bars found: seldom, a dark opening can look like them
             if (frames == null) { frames = new android.os.HandlerThread("frames"); frames.start(); framesOn = new android.os.Handler(frames.getLooper()); }
+            boolean looked = player != null && exact();
             if (player != null && slowReads()) { feed(); return; }
+            if (looked) return;
             if (player == null || !player.isPlaying() || inPip) return;
             long at = android.os.SystemClock.uptimeMillis();
             menuUp = controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus();
@@ -1643,6 +1695,7 @@ public class PlayerActivity extends Activity {
         if (feed != null && (feed.failed || !feed.uri.equals(uri))) {
             if (feed.failed) feedFailed = uri;
             dropFeed();
+            fit();
         }
         boolean play = player.isPlaying() && !inPip;
         if (feed != null) { feed.follow(player, filmLag, play); return; }
@@ -1652,6 +1705,9 @@ public class PlayerActivity extends Activity {
         if (low > 720 || uri.equals(feedFailed) || player.isCurrentMediaItemLive()) { glow.off(); return; }
         if (!play || player.getTotalBufferedDuration() < 10000) return;   // the film's own loading comes first
         feed = new GlowFeed(this, streamData, film, low, player.getCurrentPosition(), framesOn, this::bars);
+        edgeX = new BarEdge();   // measured again, to the line
+        edgeY = new BarEdge();
+        fit();
     }
 
     void dropFeed() {
@@ -1698,33 +1754,32 @@ public class PlayerActivity extends Activity {
     void bars(int[] px, int w, int h) {
         int[] rows = new int[h], cols = new int[w];
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int p = px[y * w + x];
-            if ((p >> 16 & 255) + (p >> 8 & 255) + (p & 255) > 3 * 28) { rows[y]++; cols[x]++; }
+            if (lit(px[y * w + x])) { rows[y]++; cols[x]++; }
         }
-        float ny = bar(rows, w), nx = bar(cols, h);   // a few lit pixels (a logo, noise) do not count as picture
+        bars(px, w, h, BarEdge.of(cols, h), BarEdge.of(rows, w));   // a few lit pixels (a logo, noise) do not count as picture
+    }
+
+    BarEdge edgeX = new BarEdge(), edgeY = new BarEdge();
+
+    void bars(int[] px, int w, int h, float nx, float ny) {
         float[][] colors = glow.gap() ? Glow.colors(px, w, h, bakedX(), bakedY()) : null;
         runOnUiThread(() -> {
             float oy = barY, ox = barX;
-            if (ny >= 0) barY = barY < 0 ? ny : Math.min(barY, ny);
-            if (nx >= 0) barX = barX < 0 ? nx : Math.min(barX, nx);
             long at = android.os.SystemClock.uptimeMillis();
-            boolean trust = (ny >= 0 || nx >= 0) && at - barAt >= 240 && ++barFrames == 10;
-            if (at - barAt >= 240) barAt = at;
-            if (Math.abs(barY - oy) > 0.004f || Math.abs(barX - ox) > 0.004f || trust) fit();
+            boolean trust = false;
+            if (at - barAt >= 240) {
+                barAt = at;
+                if (ny >= 0) barY = edgeY.see(ny);
+                if (nx >= 0) barX = edgeX.see(nx);
+                trust = (ny >= 0 || nx >= 0) && ++barFrames == 10;
+            }
+            onEdge = barY >= 0.02f ? Math.abs(ny - barY) < 0.0022f : Math.abs(nx - barX) < 0.0022f;
+            if (Math.abs(barY - oy) > 0.0004f || Math.abs(barX - ox) > 0.0004f || trust) fit();
             if (colors == null || glow.getVisibility() != View.VISIBLE || !glow.gap()) return;
             glow.go(colors);
             App.main.removeCallbacks(glowStep);
             App.main.post(glowStep);
         });
-    }
-
-    /** The bars at the ends of one axis as a share of it, when they match (real bars do; a dark scene rarely does); -1 when they do not or there is no picture. `lit` = lit pixels per line, `len` = a line's pixels. */
-    static float bar(int[] lit, int len) {
-        int n = lit.length, min = Math.max(2, len * 3 / 100), a = 0, z = 0;
-        while (a < n && lit[a] < min) a++;
-        while (z < n && lit[n - 1 - z] < min) z++;
-        if (a >= n || Math.abs(a - z) > n * 3 / 100) return -1;
-        return Math.min(0.3f, Math.min(a, z) == 0 ? 0 : Math.min(a, z) / (float) n + 0.004f);   // a hair more, so no sliver of the bar is left
     }
 
     void cycleZoom() {

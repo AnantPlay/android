@@ -40,7 +40,7 @@ class GlowFeed {
 
     static int extra(float slip) { return (int) Math.max(0, Math.min(500, slip - 50)); }   // up to 50 ms is any TV's normal
 
-    interface Out { void frame(int[] px, int w, int h); }
+    interface Out { void frame(int[] px, int w, int h, float barX, float barY); }
 
     final ExoPlayer player;
     final ImageReader reader;
@@ -65,7 +65,8 @@ class GlowFeed {
                 rgb(p[0].getBuffer(), p[1].getBuffer(), p[2].getBuffer(), p[0].getRowStride(), p[0].getPixelStride(), p[1].getRowStride(), p[1].getPixelStride(),
                     in.left, in.top, in.width(), in.height(), px);
                 frames++;
-                out.frame(px, W, H);
+                out.frame(px, W, H, bar(p[0].getBuffer(), p[0].getPixelStride(), p[0].getRowStride(), in.left, in.top, in.width(), in.height()),
+                    bar(p[0].getBuffer(), p[0].getRowStride(), p[0].getPixelStride(), in.top, in.left, in.height(), in.width()));
             } catch (RuntimeException e) { failed = true; }   // a picture format it cannot read, or closed meanwhile
         }, on);
         MediaCodecSelector software = (mime, secure, tunneling) -> {   // the TV's own decoder is busy with the film
@@ -112,6 +113,14 @@ class GlowFeed {
                 out[j * W + i] = 0xFF000000 | clamp(l + 1.793f * cr) << 16 | clamp(l - 0.213f * cb - 0.533f * cr) << 8 | clamp(l + 2.112f * cb);
             }
         }
+    }
+
+    /** The black bars at the ends of one axis, from every line of the picture: the 108 of the sample are 10 of the screen's each. `len` lines, `step` bytes apart. */
+    static float bar(ByteBuffer y, int step, int acrossStep, int from, int acrossFrom, int len, int across) {
+        int[] lit = new int[len];
+        for (int l = 0; l < len; l++) for (int i = 0; i < W; i++)
+            if ((y.get((from + l) * step + (acrossFrom + (2 * i + 1) * across / (2 * W)) * acrossStep) & 255) > 40) lit[l]++;   // 28 of 255, as light
+        return BarEdge.of(lit, W, 0.5f / len);   // the edge is somewhere in the first lit line
     }
 
     static int clamp(float v) { return v < 0 ? 0 : v > 255 ? 255 : (int) v; }
