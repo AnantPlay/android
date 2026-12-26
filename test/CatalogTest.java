@@ -23,6 +23,14 @@ public class CatalogTest {
         check("plain: small letters, no accents", Catalog.plain("Amélie & NAÏVE").equals("amelie & naive") && Catalog.plain("Batman 2").equals("batman 2"));
         check("searchKey: one space around every word", Catalog.searchKey("Spider-Man: Pokémon!").equals(" spider man pokemon "));
 
+        // An anime's entries: one for the whole run (no season) beside a film and a sequel with one
+        String arm = "[{\"anilist\":269,\"media\":\"TV\",\"thetvdb-season\":null},{\"anilist\":1,\"media\":\"MOVIE\",\"thetvdb-season\":0},{\"anilist\":116674,\"media\":\"TV\",\"thetvdb-season\":17}]";
+        Catalog.Title run = new Catalog.Title();
+        for (int[] at : new int[][]{{1, 1}, {1, 2}, {2, 1}, {17, 1}}) { Catalog.Episode e = new Catalog.Episode(); e.season = at[0]; e.number = at[1]; run.episodes.add(e); }
+        check("anime: the whole run's entry, episodes counted through", Catalog.animeEntry(arm, run, 2, 1).toString().equals("{anilist=269, episode=3}"));
+        check("anime: a season with its own entry", Catalog.animeEntry(arm, run, 17, 1).toString().equals("{anilist=116674, episode=1}"));
+        check("anime: two entries without a season stay unknown", Catalog.animeEntry(arm.replace("17}", "null}"), run, 2, 1).isEmpty());
+
         JSONObject meta = new JSONObject(new String(Files.readAllBytes(Paths.get("test/fixtures/series-meta.json")))).getJSONObject("meta");
         Catalog.Title s = Catalog.parse(meta, "series");
         check("series name", s.name.equals("Breaking Bad"));
