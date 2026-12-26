@@ -87,6 +87,7 @@ final class Ahead {
         relay.asked = true;
         android.util.Log.i("open", "ahead has its stream");
         web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null);
+        WebActivity.warm(sniffer, web);
         App.main.postDelayed(this::rest, 8000);
     }
 
@@ -101,6 +102,7 @@ final class Ahead {
         if (now == null) return;
         WebView w = now.web;
         now = null;
+        Warm.drop();
         w.stopLoading();
         w.removeJavascriptInterface("AnantPlay");
         w.setWebViewClient(new WebViewClient());
@@ -163,6 +165,14 @@ final class Ahead {
         Relay(Ahead page) { this.page = page; }
 
         @JavascriptInterface public boolean ahead() { return !page.taken; }
+        /** Its lists are read, or being read; false when there was no scan yet or it found nothing. */
+        boolean read() {
+            if (!asked) return false;
+            if (!scanned) return true;
+            for (String l : lists) if (l.length() > 2) return true;
+            return false;
+        }
+
         /** Gives the screen that took the page what the scan found, now or when it ends; false when there was none or it found nothing (it looks itself then). */
         boolean handOn() {
             boolean any = !scanned;

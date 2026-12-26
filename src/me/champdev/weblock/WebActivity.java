@@ -702,6 +702,7 @@ public class WebActivity extends Activity {
         if (!handsOver() || ownPlayer) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }   // manual (or a site that plays its own best, X): it keeps playing there; the button moves it over
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
+        warm(sniffer, web);
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
         if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
     }
@@ -710,7 +711,7 @@ public class WebActivity extends Activity {
     volatile boolean handoffWaiting;
     String backAt;   // the page Back from the player came to: a stream it starts after that waits for the AnantPlayer button
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
-    final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); };
+    final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); else if (resumed) wake(); };
 
     // ---- Light pages (Settings, Sites): the heavy things a site loads that nobody watches ----
 
@@ -801,6 +802,24 @@ public class WebActivity extends Activity {
         if (on ? hosts.add(pageKey(url)) : hosts.remove(pageKey(url))) App.prefs.edit().putStringSet("pageOnly", hosts).apply();
     }
 
+    /** The headers the page sent for its stream (Referer, Origin), for the player to send the same. */
+    static Map<String, String> asked(Sniffer.Hit h, WebView web) {
+        Map<String, String> hd = new HashMap<>();
+        hd.put("User-Agent", web.getSettings().getUserAgentString());
+        String ref = header(h.headers, "Referer"), origin = header(h.headers, "Origin");
+        if (ref == null) ref = web.getUrl();
+        if (ref != null) hd.put("Referer", ref);
+        if (origin == null && ref != null && !originOf(ref).equals(originOf(h.url))) origin = originOf(ref);
+        if (origin != null) hd.put("Origin", origin);
+        return Sniffer.asPage(h.url, hd);
+    }
+
+    /** The stream's playlists and first piece are fetched now, for the player to find when it opens. */
+    static void warm(Sniffer sniffer, WebView web) {
+        Sniffer.Hit h = sniffer.best();
+        if (h != null && !h.dash && handsOver() && !PREVIEW.matcher(h.url).find()) Warm.start(h.url, asked(h, web), PlayerActivity.maxHeight(App.app), PlayerActivity.firstAudio(h.audio));
+    }
+
     static final java.util.regex.Pattern PREVIEW = java.util.regex.Pattern.compile("(?i)^[^?#]*[/_-]preview[_.-][^/?#]*\\.m3u8");   // .../480/index_preview_287.m3u8
     boolean played;   // the player was opened from this page
 
@@ -815,20 +834,13 @@ public class WebActivity extends Activity {
         sniffer.handedOff(h);
         if (fullscreen != null) chrome.onHideCustomView();
         // The CDN trusts the page that embedded the player, so replay what the WebView sent for the stream (Referer, Origin)
-        Map<String, String> hd = new HashMap<>();
-        hd.put("User-Agent", web.getSettings().getUserAgentString());
-        String ref = header(h.headers, "Referer"), origin = header(h.headers, "Origin");
-        if (ref == null) ref = web.getUrl();
-        if (ref != null) hd.put("Referer", ref);
-        if (origin == null && ref != null && !originOf(ref).equals(originOf(h.url))) origin = originOf(ref);
-        if (origin != null) hd.put("Origin", origin);
-        hd = Sniffer.asPage(h.url, hd);
+        Map<String, String> hd = asked(h, web);
         // Keep the page's own player quiet underneath
         web.evaluateJavascript("postMessage({fp:'pause',hold:1},'*');document.querySelectorAll('video,audio').forEach(m=>m.pause());var c=document.getElementById('fp-native');c&&c.remove()", null);
         Intent in = getIntent();
         startActivityForResult(PlayerActivity.open(this, h.url, h.dash, hd, sniffer.subtitles(), String.valueOf(web.getTitle())).putExtra("subLabels", new org.json.JSONObject(sniffer.subLabels).toString())
             .putExtra("pageTitle", String.valueOf(web.getTitle())).putExtra("pageUrl", String.valueOf(web.getUrl())).putExtra("site", site).putExtra("adult", adultSite).putExtra("mature", in.getBooleanExtra("mature", false)).putExtra("audio", h.audio)
-            .putExtra("siteUrl", siteUrl).putExtra("image", pagePoster == null || pagePoster.isEmpty() ? lastPoster : pagePoster).putExtra("live", in.getBooleanExtra("live", false))
+            .putExtra("siteUrl", siteUrl).putExtra("image", pagePoster != null && !pagePoster.isEmpty() ? pagePoster : String.valueOf(in.getStringExtra("poster")).startsWith("http") ? in.getStringExtra("poster") : lastPoster).putExtra("live", in.getBooleanExtra("live", false))
             .putExtra("imdb", in.getStringExtra("imdb")).putExtra("series", in.getBooleanExtra("series", false))
             .putExtra("tmdb", in.getStringExtra("tmdb")).putExtra("anime", in.getBooleanExtra("anime", false)).putExtra("fromStart", in.getBooleanExtra("fromStart", false))
             .putExtra("season", in.getIntExtra("season", 0)).putExtra("episode", in.getIntExtra("episode", 0)), REQ_PLAY);
@@ -877,6 +889,7 @@ public class WebActivity extends Activity {
         App.main.removeCallbacks(waitedHandoff);
         handoffWaiting = false;
         sniffer.switching();
+        wake();
         web.evaluateJavascript(clickJs(wantKey), null);
         final String back = nowKey;
         App.main.postDelayed(() -> {
@@ -1457,6 +1470,7 @@ public class WebActivity extends Activity {
     boolean pendingNextSite;   // the player's Next site button: on from here once the page is back
 
     void hideOpening() {
+        if (resumed) wake();   // you want to see the page (not when the player has just covered it)
         dismissed = true;
         if (opening != null) opening.setVisibility(View.GONE);
         App.main.removeCallbacks(openingGiveUp);
@@ -1537,13 +1551,22 @@ public class WebActivity extends Activity {
             sniffer.fresh();
             web.evaluateJavascript(clickJs(k), null);
         }
+        if (starting && sniffer.has() && ahead.relay.read()) {
+            // all is known, or in a moment: the page is left as it is, its videos held. Set free, it starts its own player just as ours opens, which held a slow TV up for seconds
+            starting = false;
+            asleep = true;
+            web.setVisibility(View.INVISIBLE);
+            scanGen = 1;
+            ahead.relay.handOn();
+            App.main.post(() -> { if (sniffer.has()) onStream(); if (!handedOver && !handoffWaiting) wake(); });
+            return;
+        }
+        if (asleep) { wake(); return; }
         web.onResume();
         web.resumeTimers();
         if (starting) {
             starting = false;
-            ahead.release();
-            web.requestFocus();
-            if (ahead.finished) client.onPageFinished(web, web.getUrl());
+            up();
             scanGen = 1;   // the scan it made while it waited
             if (sniffer.has()) {
                 // its servers and languages are read, or being read: no second look. Handed over before the page is first drawn, which takes seconds on a slow TV
@@ -1551,6 +1574,24 @@ public class WebActivity extends Activity {
                 App.main.post(() -> { if (sniffer.has()) onStream(); });
             }
         }
+    }
+
+    boolean asleep;   // the page opened ahead is not set free yet: the player comes straight up
+
+    void wake() {
+        if (!asleep) return;
+        asleep = false;
+        web.setVisibility(View.VISIBLE);
+        web.onResume();
+        web.resumeTimers();
+        up();
+    }
+
+    /** The page opened ahead is this screen's now. */
+    void up() {
+        ahead.release();
+        web.requestFocus();
+        if (ahead.finished) client.onPageFinished(web, web.getUrl());
     }
 
     // A WebView still attached to the window can't be destroyed: Chromium keeps it, and with it this activity.

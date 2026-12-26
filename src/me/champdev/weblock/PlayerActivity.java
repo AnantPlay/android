@@ -39,8 +39,6 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -1288,19 +1286,14 @@ public class PlayerActivity extends Activity {
         streamUa = ua;
         streamHeaders = headers;
         streamUrl = url;
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setUserAgent(ua).setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15000).setReadTimeoutMs(30000).setDefaultRequestProperties(headers)
-            .setTransferListener(new androidx.media3.datasource.TransferListener() {   // counts the bytes for the speed under the spinner
-                @Override public void onTransferInitializing(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-                @Override public void onTransferStart(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-                @Override public void onBytesTransferred(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net, int n) { netBytes.addAndGet(n); }
-                @Override public void onTransferEnd(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
-            });
-        // The WebView's cookie for each request's own host, never one site's session sent to another
-        DataSource.Factory web = new ResolvingDataSource.Factory(http, spec -> {
-            String cookie = CookieManager.getInstance().getCookie(spec.uri.toString());
-            return cookie == null || cookie.isEmpty() ? spec : spec.withAdditionalHeaders(Collections.singletonMap("Cookie", cookie));
-        });
+        Map<String, String> all = new HashMap<>(headers);
+        all.put("User-Agent", ua);
+        DataSource.Factory web = Warm.over(Warm.web(all, new androidx.media3.datasource.TransferListener() {   // counts the bytes for the speed under the spinner
+            @Override public void onTransferInitializing(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+            @Override public void onTransferStart(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+            @Override public void onBytesTransferred(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net, int n) { netBytes.addAndGet(n); }
+            @Override public void onTransferEnd(DataSource src, androidx.media3.datasource.DataSpec spec, boolean net) { }
+        }));
         DataSource.Factory pieces = () -> new Unwrapped(web.createDataSource());
         DataSource.Factory data = streamData = new androidx.media3.datasource.DefaultDataSource.Factory(this, pieces);   // downloaded subtitles are local files
 
@@ -1397,7 +1390,11 @@ public class PlayerActivity extends Activity {
                     String named = in.getStringExtra("name");
                     Sites.played(in.getStringExtra("siteUrl"), History.same(named != null && !named.isEmpty() && !named.equals("null") ? named : History.titleOf(String.valueOf(in.getStringExtra("pageTitle")), String.valueOf(in.getStringExtra("site")))));
                 }
-                if (s == Player.STATE_READY && readyAt == 0) readyAt = SystemClock.elapsedRealtime();
+                if (s == Player.STATE_READY && readyAt == 0) {
+                    readyAt = SystemClock.elapsedRealtime();
+                    Log.i("open", "plays");
+                    Warm.drop();   // what it did not need
+                }
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
                 App.main.removeCallbacks(speedTick);
                 speedAt = olderAt = 0;
