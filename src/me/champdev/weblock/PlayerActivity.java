@@ -115,7 +115,9 @@ public class PlayerActivity extends Activity {
     String chipLayoutKey = "";
     LinearLayout topBar, bottomBar;      // padded for notches; the centre buttons stay centred
     View rew, fwd;                       // the -10 / +10 buttons beside play
-    TextView epLine;                     // "Season 1 · Episode 3" under the title
+    TextView epLine;                     // "Season 1 · Episode 3 · 1080p" under the title: what you watch
+    TextView endLine, fromLine;          // on the right: when it ends, and the site and server it comes from
+    LinearLayout aside;                  // ... the two of them (a phone held upright has no room: there they go under the title)
     LinearLayout gesture;                // brightness / volume swipe indicator
     ImageView gestureIcon;
     View gestureFill;                    // the filled part of the indicator's vertical bar
@@ -546,6 +548,24 @@ public class PlayerActivity extends Activity {
         epLine.setVisibility(View.GONE);
         titles.addView(epLine);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        aside = new LinearLayout(this);
+        aside.setOrientation(LinearLayout.VERTICAL);
+        aside.setPadding(dp(24), 0, 0, 0);
+        endLine = new TextView(this);
+        endLine.setTextColor(Color.WHITE);
+        endLine.setTextSize(15);
+        fromLine = new TextView(this);
+        fromLine.setTextColor(0xCCFFFFFF);
+        fromLine.setTextSize(13);
+        fromLine.setPadding(0, dp(2), 0, 0);
+        for (TextView v : new TextView[]{endLine, fromLine}) {
+            v.setSingleLine();
+            v.setGravity(Gravity.END);
+            v.setMaxWidth(dp(280));
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            aside.addView(v, new LinearLayout.LayoutParams(-1, -2));
+        }
+        top.addView(aside, new LinearLayout.LayoutParams(-2, -2));
         if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button
             ImageView house = circle(R.drawable.ic_p_home, 40, () -> { if (getIntent().getBooleanExtra("adult", false)) Home.goMature(this); else Home.goHome(this); });
             top.addView(house);
@@ -1123,9 +1143,10 @@ public class PlayerActivity extends Activity {
         if (!q.isEmpty()) info.add(q);
         if (langs && !sd.isEmpty()) info.add(sd);   // only when there is a choice ("Audio 1" says nothing)
         if (subsOn) info.add("CC " + textNow);
-        if (!cur.isEmpty()) info.add(cur);
         if (sp != 1f) info.add(speedLabel(sp));
         lineText = String.join("  \u00B7  ", info);
+        String site = getIntent().getStringExtra("site");
+        fromText = site == null || site.equals("null") ? cur : cur.isEmpty() || cur.equalsIgnoreCase(site) ? site : site + "  \u00B7  " + cur;
         showLine();
         boolean full = App.mac ? pcFull : landscape();
         ((ImageView) chipRotate.getChildAt(0)).setImageResource(full ? R.drawable.ic_p_fullscreen_exit : R.drawable.ic_p_fullscreen);
@@ -1890,16 +1911,27 @@ public class PlayerActivity extends Activity {
         controls.setVisibility(View.GONE);
     }
 
-    String lineText = "";
+    String lineText = "", fromText = "";
 
-    /** The line under the title: what is picked, and when the video will be over (from where it is now, at the speed it plays). */
+    /** What is picked, under the title; on the right when the video will be over (from where it is now, at the speed it plays) and the site and server it plays from. */
     void showLine() {
         long dur = player.getDuration(), pos = pending >= 0 ? pending : player.getCurrentPosition();
         String end = dur == C.TIME_UNSET || dur < 60000 || player.isCurrentMediaItemLive() ? "" : App.t(R.string.player_ends_at,
-            android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(System.currentTimeMillis() + (long) (Math.max(0, dur - pos) / player.getPlaybackParameters().speed))));
-        String line = lineText.isEmpty() || end.isEmpty() ? lineText + end : lineText + "  \u00B7  " + end;
-        if (!line.contentEquals(epLine.getText())) epLine.setText(line);
-        epLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
+            new java.text.SimpleDateFormat("h:mm a", getResources().getConfiguration().locale).format(new java.util.Date(System.currentTimeMillis() + (long) (Math.max(0, dur - pos) / player.getPlaybackParameters().speed))));
+        boolean wide = App.tv || landscape();
+        List<String> second = new ArrayList<>();
+        if (!wide) for (String s : new String[]{fromText, end}) if (!s.isEmpty()) second.add(s);
+        String under = String.join("  \u00B7  ", second);
+        if (epLine.getMaxLines() != (wide ? 1 : 2)) { epLine.setSingleLine(wide); epLine.setMaxLines(wide ? 1 : 2); epLine.setEllipsize(android.text.TextUtils.TruncateAt.END); }
+        line(epLine, lineText.isEmpty() || under.isEmpty() ? lineText + under : lineText + "\n" + under);
+        line(endLine, wide ? end : "");
+        line(fromLine, wide ? fromText : "");
+        aside.setVisibility(wide ? View.VISIBLE : View.GONE);
+    }
+
+    private static void line(TextView v, String s) {
+        if (!s.contentEquals(v.getText())) v.setText(s);
+        v.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     void update() {
