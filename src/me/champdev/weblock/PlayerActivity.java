@@ -1468,7 +1468,7 @@ public class PlayerActivity extends Activity {
                 // a channel that fails once stays listed (a stream can be down for a while, or fail on this device only); only the background check hides one
                 Toast.makeText(PlayerActivity.this, App.t(getIntent().hasExtra("mime") ? R.string.player_channel_offline : R.string.player_cant_play, status > 0 ? "HTTP " + status : e.getErrorCodeName()),
                     Toast.LENGTH_LONG).show();
-                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0).putExtra("expired", expired && readyAt == 0));
+                setResult(RESULT_FAILED, new android.content.Intent().putExtra("refused", refused && readyAt == 0).putExtra("expired", expired && readyAt == 0).putExtra("never", readyAt == 0));
                 finish();
             }
         });

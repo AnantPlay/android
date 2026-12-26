@@ -81,10 +81,17 @@ final class Ahead {
         taken = true;
     }
 
-    /** Its stream is known: nothing more to do until it is taken (its player would go on filling its buffer). */
+    /** Its stream is known: its servers, languages and qualities are read now, while there is time. */
     private void found() {
         if (now != this) return;
         android.util.Log.i("open", "ahead has its stream");
+        web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null);
+        App.main.postDelayed(this::rest, 8000);
+    }
+
+    /** Nothing more to do until it is taken: its player would go on filling its buffer. */
+    private void rest() {
+        if (now != this) return;
         web.onPause();
         web.pauseTimers();
     }
@@ -149,15 +156,34 @@ final class Ahead {
     static final class Relay {
         private final Ahead page;
         volatile WebActivity.Bridge to;
+        private final java.util.List<String> lists = new java.util.ArrayList<>();   // what the scan found, frame by frame; main thread
+        private boolean scanned;
 
         Relay(Ahead page) { this.page = page; }
 
         @JavascriptInterface public boolean ahead() { return !page.taken; }
-        @JavascriptInterface public void servers(String json, int gen) { if (to != null) to.servers(json, gen); }
+        /** Gives the screen that took the page what the scan found; false when it had not ended or found nothing (it looks again then). */
+        boolean handOn() {
+            boolean any = false;
+            for (String l : lists) any |= l.length() > 2;   // "[]": a frame with nothing
+            if (!scanned || !any) return false;
+            for (String l : lists) to.servers(l, 1);
+            to.scanDone();
+            return true;
+        }
+
+        @JavascriptInterface public void servers(String json, int gen) { if (to != null) to.servers(json, gen); else App.main.post(() -> lists.add(json)); }
         @JavascriptInterface public void subtitle(String url, String label, String at) { if (url.matches("(?i)https?://.+")) page.sniffer.subtitle(url, label); }
         @JavascriptInterface public void stream(String url, boolean dash, String referer, String origin) { WebActivity.stream(page.sniffer, url, dash, referer, origin); }
         @JavascriptInterface public void episodeFound() { if (to != null) to.episodeFound(); }
-        @JavascriptInterface public void scanDone() { if (to != null) to.scanDone(); }
+        @JavascriptInterface public void scanDone() {
+            if (to != null) { to.scanDone(); return; }
+            App.main.postDelayed(() -> {   // the frames answer a moment after the page
+                scanned = true;
+                android.util.Log.i("open", "ahead scanned " + lists.size());
+                page.rest();
+            }, 1500);
+        }
         @JavascriptInterface public void openNative() { if (to != null) to.openNative(); }
         @JavascriptInterface public void searched() { if (to != null) to.searched(); }
         @JavascriptInterface public void picked() { if (to != null) to.picked(); }

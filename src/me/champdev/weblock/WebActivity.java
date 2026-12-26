@@ -702,15 +702,7 @@ public class WebActivity extends Activity {
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
-        if (scanDone || noLanguages()) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
-    }
-
-    /**
-     * A site seen to have no language list, with none remembered to press: the player need not wait for the scan. It goes on under the
-     * player and the lists reach it while it loads. Any other site waits: its language is picked before the stream is handed over.
-     */
-    boolean noLanguages() {
-        return "0".equals(App.prefs.getString("siteLangs:" + siteKey(), "")) && App.prefs.getString("siteAudio:" + siteKey(), "").isEmpty() && titleAudio().isEmpty();
+        if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
     }
 
     // (not Handler.hasCallbacks: it needs Android 10 and the app runs on 8 and 9)
@@ -1144,15 +1136,6 @@ public class WebActivity extends Activity {
             App.main.postDelayed(() -> {
                 scanDone = true;
                 android.util.Log.i("open", "scanned servers=" + servers.size() + " audios=" + audios.size() + " qualities=" + qualities.size());
-                String langs = "siteLangs:" + siteKey();
-                if (audios.size() >= 2) App.prefs.edit().putString(langs, "1").apply();
-                else if (servers.size() >= 2 && !App.prefs.contains(langs)) App.prefs.edit().putString(langs, "0").apply();   // a scan that found nothing at all says nothing
-                if (!resumed) {   // the player is up already: it shows the lists now, and the page rests
-                    if (servers.isEmpty()) App.prefs.edit().putString(langs, "1").apply();   // its list does not open under the player: wait for it from now on
-                    rest();
-                    if (PlayerActivity.current != null) PlayerActivity.current.refreshChips();
-                    return;
-                }
                 if (tryPreferredAudio()) return;   // the page restarts in your language: the hand-off follows with that stream
                 if (handoffWaiting) { App.main.removeCallbacks(waitedHandoff); waitedHandoff.run(); }
             }, 250);
@@ -1265,12 +1248,13 @@ public class WebActivity extends Activity {
             // Back, not a server or episode asked for: the page's player wakes and often loads another stream (its fallback), which
             // must not open the player again. The next page, or the AnantPlayer button, hands over as before
             backAt = res != PlayerActivity.RESULT_FAILED && pendingServer == null && pendingEpisode == null ? String.valueOf(web.getUrl()) : null;
-            if (pendingEpisode == null) {
+            if (pendingEpisode == null && pendingServer == null) {   // another server or language: the same episode
                 getIntent().removeExtra("season");
                 getIntent().removeExtra("episode");
             }
-            // the server refused the stream, or it is no video: on to a site where it plays
-            if (pendingNextSite || res == PlayerActivity.RESULT_FAILED && data != null && data.getBooleanExtra("refused", false) && hasNextSite()) {
+            // the stream never started (refused, too many asking, no video): on to a site where it plays. One whose address only ran out
+            // is asked of this page again, below
+            if (pendingNextSite || res == PlayerActivity.RESULT_FAILED && data != null && data.getBooleanExtra("never", false) && !data.getBooleanExtra("expired", false) && hasNextSite()) {
                 pendingNextSite = false;
                 nextSite();
                 return;
@@ -1515,26 +1499,17 @@ public class WebActivity extends Activity {
         App.main.removeCallbacks(capture);
         capture.run();
         super.onPause();
-        if (scanDone || isFinishing() || !handedOver) rest(); else App.main.postDelayed(rest, 6000);   // the player opened before the scan ended
+        web.onPause();
+        web.pauseTimers();       // a page that isn't on screen must not keep running its scripts and ads
         CookieManager.getInstance().flush();
     }
 
     boolean handedOver;   // the pause under way is the player opening
-    final Runnable rest = this::rest;
-
-    /** A page that isn't on screen must not keep running its scripts and ads. */
-    void rest() {
-        App.main.removeCallbacks(rest);
-        if (resumed) return;
-        web.onPause();
-        web.pauseTimers();
-    }
 
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
         handedOver = false;
-        App.main.removeCallbacks(rest);
         // the player asked for another server or episode: the page's own player may play again (it was held while the app's played)
         if (pendingEpisode != null || pendingServer != null) web.evaluateJavascript("postMessage({fp:'release'},'*')", null);
         if (pendingEpisode != null) {
@@ -1557,7 +1532,12 @@ public class WebActivity extends Activity {
             ahead.release();
             web.requestFocus();
             if (ahead.finished) client.onPageFinished(web, web.getUrl());
-            if (sniffer.has()) { onSeen(); App.main.postDelayed(() -> { if (sniffer.has()) onStream(); }, 100); }
+            scanGen = 1;   // the scan it made while it waited
+            boolean read = sniffer.has() && ahead.relay.handOn();   // its servers and languages are known already: no second look
+            if (sniffer.has()) {
+                if (!read) onSeen();
+                App.main.postDelayed(() -> { if (sniffer.has()) onStream(); }, 100);
+            }
         }
     }
 
@@ -1567,7 +1547,6 @@ public class WebActivity extends Activity {
         if (active == this) active = null;
         if (active == null) Warp.route(true);   // not when another site is on already: it has set its own
         App.main.removeCallbacks(capture);
-        App.main.removeCallbacks(rest);
         App.main.removeCallbacks(openingGiveUp);
         if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; }
         if (fullscreen != null) chrome.onHideCustomView();
