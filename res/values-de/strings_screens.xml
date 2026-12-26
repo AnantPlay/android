@@ -146,4 +146,8 @@
     <string name="title_move">Verschieben</string>
     <string name="title_move_tv">Links / Rechts zum Verschieben, OK zum Ablegen</string>
     <string name="title_move_phone">Tippe auf die Seite, vor die es soll</string>
+    <string name="web_next_site">Nächste Seite</string>
+    <string name="web_site_n">%1$s  ·  Seite %2$d von %3$d</string>
+    <string name="web_next_site_tv">Rechts: nächste Seite</string>
+    <string name="web_no_site_played">Keine der %1$d Seiten konnte es abspielen</string>
 </resources>

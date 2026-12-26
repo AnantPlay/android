@@ -146,4 +146,8 @@
     <string name="title_move">Mover</string>
     <string name="title_move_tv">Esquerda / Direita para mover, OK para colocar</string>
     <string name="title_move_phone">Toque no site antes do qual ele vai</string>
+    <string name="web_next_site">Próximo site</string>
+    <string name="web_site_n">%1$s  ·  site %2$d de %3$d</string>
+    <string name="web_next_site_tv">Direita: próximo site</string>
+    <string name="web_no_site_played">Nenhum dos %1$d sites conseguiu reproduzir</string>
 </resources>

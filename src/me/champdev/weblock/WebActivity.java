@@ -114,6 +114,7 @@ public class WebActivity extends Activity {
     // A picture quality ("1080p Full HD", "4K", "Auto"), never an audio language
 
     WebView web;
+    WebViewClient client;
     ProgressBar progress;
     TextView status;
     String site, siteUrl;
@@ -129,8 +130,10 @@ public class WebActivity extends Activity {
     volatile boolean pageKeys;   // the page takes the remote's arrows and OK itself (AnantPlay.keys), until the next page starts
     volatile boolean ownPlayer;  // the page plays its videos best itself (AnantPlay.ownPlayer: X): Manual there, until the next page starts
     Pointer pointer;
-    final Sniffer sniffer = new Sniffer(this::onSeen, this::onStream);
+    Sniffer sniffer = new Sniffer(this::onSeen, this::onStream);
+    Ahead ahead;   // the page was opened while its title page was read, and taken over here; null when it is opened on the spot
     boolean resumed;
+    boolean starting;   // a page taken over (ahead) waits for this screen to be up
     // The native player lists these (found on the page when a stream starts) and asks us to press one
     static WebActivity active;
     final java.util.Map<String, String[]> servers = new java.util.LinkedHashMap<>(), qualities = new java.util.LinkedHashMap<>(), audios = new java.util.LinkedHashMap<>();
@@ -326,7 +329,10 @@ public class WebActivity extends Activity {
         // Application context on purpose: Android's UiModeManager (which Chromium asks for) keeps whatever context it
         // was created from alive forever, and an activity context would leak the whole screen on every site visit.
         // Dialogs the page triggers are shown by our own client below, on this activity.
-        web = new WebView(new android.view.ContextThemeWrapper(getApplicationContext(), R.style.AppTheme));
+        int sn0 = getIntent().getIntExtra("season", 0), en0 = getIntent().getIntExtra("episode", 0);
+        ahead = Ahead.take(Ahead.key(siteUrl, getIntent().getStringExtra("url"), imdb, Math.max(1, sn0), en0));
+        web = ahead != null ? ahead.web : newWeb(this, App.tv && adultSite);
+        if (ahead != null) { sniffer = ahead.sniffer; sniffer.listen(this::onSeen, this::onStream); }
         FrameLayout.LayoutParams wl = new FrameLayout.LayoutParams(-1, -1);
         // Settings, Address bar: the page's address on top; tap it (or click it with the cursor) to type another one
         if (App.prefs.getBoolean("urlbar", false)) {
@@ -390,6 +396,29 @@ public class WebActivity extends Activity {
         hint.setText(App.t(R.string.web_opening_hint));
         hint.setGravity(Gravity.CENTER);
         wait.addView(hint);
+        if (hasNextSite()) {   // which site this is, and the way on to the next one
+            int left = nextSites().length / 3, n = getIntent().getIntExtra("siteN", 1);
+            TextView which = new TextView(this);
+            which.setTextColor(Home.MUTED);
+            which.setTextSize(App.tv ? 15 : 13);
+            which.setPadding(0, 0, 0, Home.dp(this, 16));
+            which.setText(App.t(R.string.web_site_n, site, n, n + left));
+            which.setGravity(Gravity.CENTER);
+            wait.addView(which, 1, new LinearLayout.LayoutParams(-1, -2));
+            TextView next = new TextView(this);
+            next.setTextColor(Home.TEXT);
+            next.setTextSize(App.tv ? 16 : 15);
+            next.setText(App.t(App.tv && !App.mac ? R.string.web_next_site_tv : R.string.web_next_site));
+            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+            pill.setColor(Home.CARD);
+            pill.setCornerRadius(Home.dp(this, 22));
+            next.setBackground(pill);
+            next.setPadding(Home.dp(this, 20), Home.dp(this, 10), Home.dp(this, 20), Home.dp(this, 10));
+            next.setOnClickListener(v -> nextSite());
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+            nl.topMargin = Home.dp(this, 20);
+            wait.addView(next, nl);
+        }
         wait.setVisibility(View.GONE);
         opening = wait;
         root.addView(wait, new FrameLayout.LayoutParams(-1, -1));
@@ -421,29 +450,7 @@ public class WebActivity extends Activity {
             Toast.makeText(this, App.t(R.string.web_cursor_hint), Toast.LENGTH_LONG).show();
         }
 
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setSupportMultipleWindows(true);
-        // Only in the emulator test build (it is marked debuggable): lets Chrome DevTools attach to the page
-        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        // Dark pages: API 29-32 force dark, 33+ algorithmic darkening (needs the dark AppTheme on the WebView's context, see below)
-        if (android.os.Build.VERSION.SDK_INT >= 33) s.setAlgorithmicDarkeningAllowed(true);
-        else if (android.os.Build.VERSION.SDK_INT >= 29) s.setForceDark(WebSettings.FORCE_DARK_ON);
-        // Look like plain Chrome so sites don't block the embedded browser
-        s.setUserAgentString(App.tv && adultSite ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"   // 18+ sites on a TV: their desktop pages
-            : s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
-        chromeHints(s, App.tv && adultSite);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-
-        web.setWebViewClient(new WebViewClient() {
+        web.setWebViewClient(client = new WebViewClient() {
             // Redirect ads: leaving the site needs a real click on a link to it; script jumps are blocked
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return leaves(v, r.getUrl(), !r.isForMainFrame() || r.isRedirect());
@@ -469,13 +476,7 @@ public class WebActivity extends Activity {
             }
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                sniffer.request(r.getUrl().toString(), r.getRequestHeaders());
-                String host = r.getUrl().getHost();
-                if (host == null || r.isForMainFrame()) return null;
-                if (AdBlock.enabled() && AdBlock.blocked(host) && !sameSite("https://" + host, siteUrl))
-                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-                // the desktop runtimes cannot put an answer in place of the real one (an empty one only blocks the host)
-                return light() && !App.mac ? lighter(r.getUrl(), r.getRequestHeaders()) : null;
+                return answer(sniffer, siteUrl, r);
             }
 
             @Override public void onPageStarted(WebView v, String url, Bitmap f) { mainNavAt = SystemClock.uptimeMillis(); pageError = false; pageKeys = false; ownPlayer = false; }
@@ -501,8 +502,9 @@ public class WebActivity extends Activity {
                 if (playAfterLoad && drives()) {
                     playAfterLoad = false;
                     step(App.t(R.string.web_step_play), sorry());
+                    // (a page taken over has been set up for a while: at once)
                     // twice: single-page players set themselves up a few seconds after the load; never once a stream is found
-                    for (long at : new long[]{2500, 6000}) App.main.postDelayed(() -> { if (!sniffer.has() && !isFinishing()) v.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, at);
+                    for (long at : ahead != null && ahead.finished ? new long[]{100, 3500} : new long[]{2500, 6000}) App.main.postDelayed(() -> { if (!sniffer.has() && !isFinishing()) v.evaluateJavascript("postMessage({fp:'play'},'*')", null); }, at);
                 }
                 if (episodeAfterLoad != null && pendingPick == null && drives()) {   // on the show's page, not the search
                     int[] ep = episodeAfterLoad;
@@ -536,6 +538,16 @@ public class WebActivity extends Activity {
         });
         web.setWebChromeClient(chrome);
         web.setDownloadListener(this::download);
+        if (ahead != null) {   // the page is there already: on with it from where it is
+            ahead.relay.to = new Bridge();
+            spatnav = ahead.spatnav;
+            audiosAt = web.getUrl();
+            if (urlBar != null) urlBar.setText(web.getUrl());
+            starting = true;
+            if (en0 > 0) { playAfterLoad = true; pendingQuery = pendingPick = null; }   // the episode's own page (openEpisode)
+            android.util.Log.i("open", "taken over, loaded=" + ahead.finished + " stream=" + sniffer.has());
+            return;
+        }
         web.addJavascriptInterface(new Bridge(), "AnantPlay");
 
         // Don't let the first request leak out before the WARP tunnel is in place
@@ -551,7 +563,7 @@ public class WebActivity extends Activity {
                 // the page scripts are downloaded, not in the app: the very first page waits for them (no internet: it opens without)
                 Runnable open = () -> {
                     if (isFinishing() || isDestroyed()) return;
-                    injectScripts();
+                    spatnav = injectScripts(web);
                     int sn = getIntent().getIntExtra("season", 0), en = getIntent().getIntExtra("episode", 0);
                     if (show != null && show.series() && en > 0) openEpisode(Math.max(1, sn), en, url);
                     else web.loadUrl(url);
@@ -568,18 +580,47 @@ public class WebActivity extends Activity {
         });
     }
 
+    /** A web view set up the way every site's page is; `desktop`: 18+ sites on a TV get their desktop pages. */
+    static WebView newWeb(android.content.Context c, boolean desktop) {
+        // Application context on purpose, see onCreate
+        WebView web = new WebView(new android.view.ContextThemeWrapper(c.getApplicationContext(), R.style.AppTheme));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);
+        // Only in the emulator test build (it is marked debuggable): lets Chrome DevTools attach to the page
+        if ((c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        // Dark pages: API 29-32 force dark, 33+ algorithmic darkening (needs the dark AppTheme on the WebView's context, see below)
+        if (android.os.Build.VERSION.SDK_INT >= 33) s.setAlgorithmicDarkeningAllowed(true);
+        else if (android.os.Build.VERSION.SDK_INT >= 29) s.setForceDark(WebSettings.FORCE_DARK_ON);
+        // Look like plain Chrome so sites don't block the embedded browser
+        s.setUserAgentString(desktop ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"   // 18+ sites on a TV: their desktop pages
+            : s.getUserAgentString().replace("; wv", "").replace(" Version/4.0", ""));
+        chromeHints(s, desktop);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        return web;
+    }
+
     /**
      * Adds the page scripts (Scripts) to run in every page this view loads from now on: frame.js pauses the page's players and finds its
      * server list, in every frame; on a TV roles.js (what things are) goes first, then spatnav.js (what to do about them) uses it.
      */
-    void injectScripts() {
+    static String injectScripts(WebView web) {
         boolean at = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
         String frame = Scripts.get("frame.js");
         if (at && !frame.isEmpty()) WebViewCompat.addDocumentStartJavaScript(web, "window.__apLate=" + Sites.lateHosts() + ";" + frame, Collections.singleton("*"));
-        if (!App.tv) return;
+        if (!App.tv) return null;
         String nav = Scripts.get("roles.js") + "\n" + Scripts.get("spatnav.js");
-        spatnav = nav.trim().isEmpty() ? null : nav;
+        String spatnav = nav.trim().isEmpty() ? null : nav;
         if (spatnav != null && at) WebViewCompat.addDocumentStartJavaScript(web, spatnav, Collections.singleton("*"));
+        return spatnav;
     }
 
     /**
@@ -654,14 +695,22 @@ public class WebActivity extends Activity {
 
     // Hand the stream over, but let the server scan finish first (it needs the page awake; the player pauses it), at most 3 s (a Servers menu takes a second to open)
     void onStream() {
-        if (!resumed || isFinishing()) return;
+        if (!resumed || isFinishing() || handedOver) return;
         Sniffer.Hit hit = sniffer.best();
         if (!drives()) { hideOpening(); return; }   // the site's own player keeps it, and no AnantPlayer button
         if (!handsOver() || ownPlayer) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }   // manual (or a site that plays its own best, X): it keeps playing there; the button moves it over
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
-        if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
+        if (scanDone || noLanguages()) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
+    }
+
+    /**
+     * A site seen to have no language list, with none remembered to press: the player need not wait for the scan. It goes on under the
+     * player and the lists reach it while it loads. Any other site waits: its language is picked before the stream is handed over.
+     */
+    boolean noLanguages() {
+        return "0".equals(App.prefs.getString("siteLangs:" + siteKey(), "")) && App.prefs.getString("siteAudio:" + siteKey(), "").isEmpty() && titleAudio().isEmpty();
     }
 
     // (not Handler.hasCallbacks: it needs Android 10 and the app runs on 8 and 9)
@@ -692,6 +741,17 @@ public class WebActivity extends Activity {
 
     static boolean light() {
         return App.prefs.getBoolean("lightPages", true);
+    }
+
+    /** Any WebView thread. Notes a page's request for its stream; the answer for an ad or a heavy picture, null = as asked. */
+    static WebResourceResponse answer(Sniffer sniffer, String siteUrl, WebResourceRequest r) {
+        sniffer.request(r.getUrl().toString(), r.getRequestHeaders());
+        String host = r.getUrl().getHost();
+        if (host == null || r.isForMainFrame()) return null;
+        if (AdBlock.enabled() && AdBlock.blocked(host) && !sameSite("https://" + host, siteUrl))
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        // the desktop runtimes cannot put an answer in place of the real one (an empty one only blocks the host)
+        return light() && !App.mac ? lighter(r.getUrl(), r.getRequestHeaders()) : null;
     }
 
     static final byte[] BLANK_GIF = Base64.decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", Base64.DEFAULT);
@@ -751,6 +811,8 @@ public class WebActivity extends Activity {
     void playNative() {
         Sniffer.Hit h = sniffer.lastSeen();   // also the stream held back by a switch that did not happen
         if (h == null) { toast(App.t(R.string.web_no_video)); return; }
+        android.util.Log.i("open", "handoff servers=" + servers.size() + " audios=" + audios.size() + " " + h.url);
+        handedOver = true;
         sniffer.handedOff(h);
         if (fullscreen != null) chrome.onHideCustomView();
         // The CDN trusts the page that embedded the player, so replay what the WebView sent for the stream (Referer, Origin)
@@ -839,24 +901,9 @@ public class WebActivity extends Activity {
         step(App.t(R.string.web_opening_episode, season, episode), App.t(R.string.web_pick_episode, season, episode));
         Catalog.Title t = show;
         String here = web.getUrl(), hereTitle = String.valueOf(web.getTitle());   // read here: the lookup below runs off the main thread
-        String own = titleAudio().toLowerCase(java.util.Locale.ROOT), last = App.prefs.getString("siteAudio:" + siteKey(), "").toLowerCase(java.util.Locale.ROOT);
-        String audio = (own.contains("sub") || own.contains("dub") ? own : last).contains("dub") ? "dub" : "sub";
+        String audio = episodeAudio(titleAudio(), siteUrl);
         App.io.execute(() -> {
-            String link = null;
-            if (t != null) {
-                Map<String, String> v = new HashMap<>();
-                v.put("tmdb", t.tmdb);
-                v.put("imdb", t.id.startsWith("tt") ? t.id : "");
-                v.put("season", String.valueOf(season));
-                v.put("episode", String.valueOf(episode));
-                v.put("audio", audio);
-                if (t.anime && Sites.hasLink(siteUrl, "anime")) {
-                    if (t.episodes.isEmpty()) Catalog.fill(t);
-                    v.putAll(Catalog.animeEntry(t, season, episode));   // the anime sites' own episode number replaces the season's
-                    link = Sites.link(siteUrl, "anime", v);
-                }
-                if (link == null) link = Sites.link(siteUrl, "episode", v);
-            }
+            String link = t == null ? null : episodeLink(t, siteUrl, season, episode, audio);
             // No address from the catalog (a resumed title, or one it does not know as anime): the page's own address with the episode swapped
             if (link == null) link = History.episodeUrl(here, History.episodeNumber(here, hereTitle), episode);
             String go = link;
@@ -872,6 +919,31 @@ public class WebActivity extends Activity {
                 else { holdForEpisode = true; pressEpisode(season, episode); }
             });
         });
+    }
+
+    /** Sub or Dub for an anime episode's address: this title's own pick, else the site's last one. */
+    static String episodeAudio(String titleAudio, String siteUrl) {
+        String own = titleAudio.toLowerCase(java.util.Locale.ROOT);
+        String last = App.prefs.getString("siteAudio:" + siteOf(String.valueOf(Uri.parse(siteUrl).getHost())), "").toLowerCase(java.util.Locale.ROOT);
+        return (own.contains("sub") || own.contains("dub") ? own : last).contains("dub") ? "dub" : "sub";
+    }
+
+    /** The site's own page for an episode; null when it has none we know. Off the main thread: anime numbers may be looked up. */
+    static String episodeLink(Catalog.Title t, String siteUrl, int season, int episode, String audio) {
+        String link = null;
+        Map<String, String> v = new HashMap<>();
+        v.put("tmdb", t.tmdb);
+        v.put("imdb", t.id.startsWith("tt") ? t.id : "");
+        v.put("season", String.valueOf(season));
+        v.put("episode", String.valueOf(episode));
+        v.put("audio", audio);
+        if (t.anime && Sites.hasLink(siteUrl, "anime")) {
+            if (t.episodes.isEmpty()) Catalog.fill(t);
+            v.putAll(Catalog.animeEntry(t, season, episode));   // the anime sites' own episode number replaces the season's
+            link = Sites.link(siteUrl, "anime", v);
+        }
+        if (link == null) link = Sites.link(siteUrl, "episode", v);
+        return link;
     }
 
     /** Press the episode in the page's own list (Scripts: frame.js); say so when no frame found it. */
@@ -1019,6 +1091,13 @@ public class WebActivity extends Activity {
         if (!script.isEmpty()) v.evaluateJavascript(script + "(" + JSONObject.quote(q) + "," + JSONObject.quote(y.find() ? y.group() : "") + "," + pickOnly + ")", null);
     }
 
+    static void stream(Sniffer sniffer, String url, boolean dash, String referer, String origin) {
+        Map<String, String> h = new HashMap<>();
+        if (!referer.isEmpty()) h.put("Referer", referer);
+        if (!origin.isEmpty()) h.put("Origin", origin);
+        sniffer.manifest(url, dash, h);
+    }
+
     public class Bridge {
         // A frame found server buttons: keep them for the native player's Servers list
         @JavascriptInterface public void servers(String json, int gen) {
@@ -1047,10 +1126,7 @@ public class WebActivity extends Activity {
 
         // A frame saw a playlist go by (found by its content): treat it like a .m3u8 / .mpd request
         @JavascriptInterface public void stream(String url, boolean dash, String referer, String origin) {
-            Map<String, String> h = new HashMap<>();
-            if (!referer.isEmpty()) h.put("Referer", referer);
-            if (!origin.isEmpty()) h.put("Origin", origin);
-            sniffer.manifest(url, dash, h);
+            WebActivity.stream(sniffer, url, dash, referer, origin);
         }
 
         // The page's own frame has finished looking for servers
@@ -1067,6 +1143,16 @@ public class WebActivity extends Activity {
         @JavascriptInterface public void scanDone() {
             App.main.postDelayed(() -> {
                 scanDone = true;
+                android.util.Log.i("open", "scanned servers=" + servers.size() + " audios=" + audios.size() + " qualities=" + qualities.size());
+                String langs = "siteLangs:" + siteKey();
+                if (audios.size() >= 2) App.prefs.edit().putString(langs, "1").apply();
+                else if (servers.size() >= 2 && !App.prefs.contains(langs)) App.prefs.edit().putString(langs, "0").apply();   // a scan that found nothing at all says nothing
+                if (!resumed) {   // the player is up already: it shows the lists now, and the page rests
+                    if (servers.isEmpty()) App.prefs.edit().putString(langs, "1").apply();   // its list does not open under the player: wait for it from now on
+                    rest();
+                    if (PlayerActivity.current != null) PlayerActivity.current.refreshChips();
+                    return;
+                }
                 if (tryPreferredAudio()) return;   // the page restarts in your language: the hand-off follows with that stream
                 if (handoffWaiting) { App.main.removeCallbacks(waitedHandoff); waitedHandoff.run(); }
             }, 250);
@@ -1183,6 +1269,12 @@ public class WebActivity extends Activity {
                 getIntent().removeExtra("season");
                 getIntent().removeExtra("episode");
             }
+            // the server refused the stream, or it is no video: on to a site where it plays
+            if (pendingNextSite || res == PlayerActivity.RESULT_FAILED && data != null && data.getBooleanExtra("refused", false) && hasNextSite()) {
+                pendingNextSite = false;
+                nextSite();
+                return;
+            }
             if (drives()) web.evaluateJavascript(CHIP, null);   // not after "Use the site's player" turned it off
             if (res == PlayerActivity.RESULT_FAILED || res == PlayerActivity.RESULT_SITE) {
                 // The player could not play it, or was turned off: the site's own player carries on (it was held still for ours),
@@ -1223,6 +1315,10 @@ public class WebActivity extends Activity {
         // OK on the remote while the "Opening" screen is up shows the page (and is not pressed on the page behind it). Only a press that
         // started on the screen counts: the release of the OK that pressed Next episode in the player arrives here after the player
         // closed, and must not take the screen down the moment it goes up
+        if (k == KeyEvent.KEYCODE_DPAD_RIGHT && opening != null && opening.getVisibility() == View.VISIBLE && hasNextSite()) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) nextSite();
+            return true;
+        }
         if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
             boolean up = e.getAction() == KeyEvent.ACTION_UP;
             if (opening != null && opening.getVisibility() == View.VISIBLE) {
@@ -1249,6 +1345,7 @@ public class WebActivity extends Activity {
         List<Runnable> acts = new ArrayList<>();
         items.add(App.t(R.string.web_reload));
         acts.add(web::reload);
+        if (hasNextSite()) { items.add(App.t(R.string.web_next_site)); acts.add(this::nextSite); }
         if (sniffer.has()) { items.add(App.t(R.string.web_play_native)); acts.add(this::playNative); }
         items.add(App.t(R.string.home_native_player) + ": " + modeName(playerMode()));
         acts.add(() -> pickPlayerMode(this, () -> {
@@ -1315,15 +1412,17 @@ public class WebActivity extends Activity {
         opening.setVisibility(View.VISIBLE);
         App.main.removeCallbacks(openingGiveUp);
         openingGiveUp = () -> fail(giveUp);
-        App.main.postDelayed(openingGiveUp, 40000);
+        App.main.postDelayed(openingGiveUp, hasNextSite() ? 30000 : 40000);
     }
 
     /** Stuck: the backdrop says so for a few seconds, then the page is yours (the note is also a toast when no backdrop is up). */
     void fail(String note) {
         if (isFinishing()) return;
         if (opening.getVisibility() != View.VISIBLE) { if (note != null) toast(note); return; }
+        if (hasNextSite()) { nextSite(); return; }   // nothing came of this one
         if (openingGif != null) openingGif.play("fail");
-        openingText.setText(note != null ? note : App.t(R.string.web_step_failed));
+        int tried = getIntent().getIntExtra("siteN", 1);
+        openingText.setText(tried > 1 ? App.t(R.string.web_no_site_played, tried) : note != null ? note : App.t(R.string.web_step_failed));
         App.main.removeCallbacks(openingGiveUp);
         openingGiveUp = this::hideOpening;
         App.main.postDelayed(openingGiveUp, 4000);
@@ -1334,6 +1433,32 @@ public class WebActivity extends Activity {
         int e = getIntent().getIntExtra("episode", 0);
         return e > 0 ? App.t(R.string.web_pick_episode, Math.max(1, getIntent().getIntExtra("season", 0)), e) : null;
     }
+
+    /** The other sites that open this very title, in the title page's order: name, site and address of each, one after the other. */
+    String[] nextSites() {
+        String[] n = getIntent().getStringArrayExtra("nextSites");
+        return n == null ? new String[0] : n;
+    }
+
+    boolean hasNextSite() {
+        return nextSites().length >= 3 && drives();
+    }
+
+    /** Leaves this site for the next one that has the title; the player there goes on from where it was left. */
+    void nextSite() {
+        if (isFinishing() || !hasNextSite()) return;
+        String[] n = nextSites();
+        android.util.Log.i("open", "next site " + n[1]);
+        Intent in = new Intent(getIntent()).putExtra("site", n[0]).putExtra("siteUrl", n[1]).putExtra("url", n[2])
+            .putExtra("nextSites", java.util.Arrays.copyOfRange(n, 3, n.length)).putExtra("siteN", getIntent().getIntExtra("siteN", 1) + 1);
+        in.putExtra("play", getIntent().getIntExtra("episode", 0) == 0);
+        in.removeExtra("q");
+        in.removeExtra("fromStart");
+        finish();
+        startActivity(in);
+    }
+
+    boolean pendingNextSite;   // the player's Next site button: on from here once the page is back
 
     void hideOpening() {
         dismissed = true;
@@ -1390,14 +1515,26 @@ public class WebActivity extends Activity {
         App.main.removeCallbacks(capture);
         capture.run();
         super.onPause();
-        web.onPause();
-        web.pauseTimers();       // a page that isn't on screen must not keep running its scripts and ads
+        if (scanDone || isFinishing() || !handedOver) rest(); else App.main.postDelayed(rest, 6000);   // the player opened before the scan ended
         CookieManager.getInstance().flush();
+    }
+
+    boolean handedOver;   // the pause under way is the player opening
+    final Runnable rest = this::rest;
+
+    /** A page that isn't on screen must not keep running its scripts and ads. */
+    void rest() {
+        App.main.removeCallbacks(rest);
+        if (resumed) return;
+        web.onPause();
+        web.pauseTimers();
     }
 
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        handedOver = false;
+        App.main.removeCallbacks(rest);
         // the player asked for another server or episode: the page's own player may play again (it was held while the app's played)
         if (pendingEpisode != null || pendingServer != null) web.evaluateJavascript("postMessage({fp:'release'},'*')", null);
         if (pendingEpisode != null) {
@@ -1415,14 +1552,22 @@ public class WebActivity extends Activity {
         }
         web.onResume();
         web.resumeTimers();
+        if (starting) {
+            starting = false;
+            ahead.release();
+            web.requestFocus();
+            if (ahead.finished) client.onPageFinished(web, web.getUrl());
+            if (sniffer.has()) { onSeen(); App.main.postDelayed(() -> { if (sniffer.has()) onStream(); }, 100); }
+        }
     }
 
     // A WebView still attached to the window can't be destroyed: Chromium keeps it, and with it this activity.
     // Detach first, drop every callback that points back here, then destroy.
     @Override protected void onDestroy() {
         if (active == this) active = null;
-        Warp.route(true);
+        if (active == null) Warp.route(true);   // not when another site is on already: it has set its own
         App.main.removeCallbacks(capture);
+        App.main.removeCallbacks(rest);
         App.main.removeCallbacks(openingGiveUp);
         if (fileCb != null) { fileCb.onReceiveValue(null); fileCb = null; }
         if (fullscreen != null) chrome.onHideCustomView();

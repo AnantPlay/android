@@ -146,4 +146,8 @@
     <string name="title_move">نقل</string>
     <string name="title_move_tv">يسار / يمين للنقل، OK للتثبيت</string>
     <string name="title_move_phone">اضغط الموقع الذي سيوضع قبله</string>
+    <string name="web_next_site">الموقع التالي</string>
+    <string name="web_site_n">%1$s  ·  الموقع %2$d من %3$d</string>
+    <string name="web_next_site_tv">يمين: الموقع التالي</string>
+    <string name="web_no_site_played">لم يتمكن أي من المواقع (%1$d) من تشغيله</string>
 </resources>

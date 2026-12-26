@@ -44,6 +44,7 @@ public class TitleActivity extends Home {
                 if (f != null && f != col && f != watchBtn && inside(f, col)) refocus = false;   // the user is already on a card here: this redraw must not yank them back to Watch
                 else { refocus = true; parkFocus(); }
                 build();
+                aheadSoon();
             });
         });
     }
@@ -52,6 +53,8 @@ public class TitleActivity extends Home {
         refocus = focusKey == null && focusPath == null;   // back from a site: the focus returns to the card it left (Home.restoreFocus), not to Watch
         if (refocus) parkFocus();
         super.onResume();
+        onScreen = true;
+        aheadSoon();
     }
 
     /** Hold the (invisible) focus on the page while it is rebuilt, so the window's first focus assignment cannot land on the rail's Search button instead of Watch. */
@@ -203,7 +206,7 @@ public class TitleActivity extends Home {
         History.Entry left = History.of(t.id, t.name);
         boolean ep = t.series() && left != null && left.episode != null && !left.episode.isEmpty();
         if (left != null && left.siteUrl == null || left != null && !ep && left.pos < 10000) left = null;
-        History.Entry was = left;
+        History.Entry was = this.left = left;
         // the episode Resume plays: the one left, or the next after a finished one (what watch() works out), once the episodes are known
         String epName = ep ? was.episode : "";
         if (ep && !t.episodes.isEmpty()) {
@@ -806,14 +809,59 @@ public class TitleActivity extends Home {
      * finished one).
      */
     void resumeAt(History.Entry e, boolean fromStart) {
-        if (t.series() && !fromStart) {
-            for (Sites.Site s : options()) if (Sites.same(s.url, e.siteUrl) || s.key().equals(Sites.name(Sites.hostOf(e.siteUrl)))) {
-                App.prefs.edit().putString(siteKey(), s.url).apply();
-                watch(null);
-                return;
-            }
-        }
-        startActivity(withTitle(WebActivity.open(this, e.site, e.siteUrl, e.url)).putExtra("play", true).putExtra("fromStart", fromStart));
+        Sites.Site s = fromStart ? null : resumeSite(e);
+        if (s != null) App.prefs.edit().putString(siteKey(), s.url).apply();
+        startActivity(withNext(s != null ? watchIntent(s, null) : leftIntent(e).putExtra("fromStart", fromStart)));
+    }
+
+    /** The listed site a series was left on; null for a film, or a site no longer listed. */
+    Sites.Site resumeSite(History.Entry e) {
+        if (t.series()) for (Sites.Site s : options()) if (Sites.same(s.url, e.siteUrl) || s.key().equals(Sites.name(Sites.hostOf(e.siteUrl)))) return s;
+        return null;
+    }
+
+    android.content.Intent leftIntent(History.Entry e) {
+        return withTitle(WebActivity.open(this, e.site, e.siteUrl, e.url)).putExtra("play", true);
+    }
+
+    History.Entry left;   // where the title was left, when its button says Resume
+
+    boolean onScreen;
+
+    /**
+     * Once you stay on the page a moment, the page Watch (or Resume) would open is opened behind it (Ahead). Only one that is the
+     * title's or the episode's own: a search for the name is done on the spot.
+     */
+    final Runnable openAhead = () -> {
+        if (isFinishing() || isDestroyed() || t.tmdb.isEmpty() && !t.anime) return;
+        Sites.Site s = left != null ? resumeSite(left) : chosen();
+        if (left == null && s == null) return;
+        android.content.Intent in = s != null ? watchIntent(s, null) : leftIntent(left);
+        String siteUrl = in.getStringExtra("siteUrl"), url = in.getStringExtra("url");
+        int season = Math.max(1, in.getIntExtra("season", 0)), episode = in.getIntExtra("episode", 0);
+        String key = Ahead.key(siteUrl, url, t.id, season, episode);
+        if (episode == 0) { if (in.getBooleanExtra("play", false)) Ahead.open(this, key, siteUrl, url); return; }
+        String audio = WebActivity.episodeAudio(left == null ? "" : left.audio, siteUrl);
+        App.io.execute(() -> {
+            String link = WebActivity.episodeLink(t, siteUrl, season, episode, audio);
+            runOnUiThread(() -> { if (onScreen) Ahead.open(this, key, siteUrl, link); });
+        });
+    };
+
+    void aheadSoon() {
+        col.removeCallbacks(openAhead);
+        if (onScreen) col.postDelayed(openAhead, 1500);
+    }
+
+    @Override protected void onPause() {
+        onScreen = false;
+        col.removeCallbacks(openAhead);
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        Ahead.drop();   // not taken by Watch: left for something else
+        super.onStop();
     }
 
     void watch(Catalog.Episode e) {
@@ -823,6 +871,28 @@ public class TitleActivity extends Home {
             toast(App.t(Sources.added(Sources.SITES).isEmpty() ? R.string.sources_none : R.string.title_no_site_toast));
             return;
         }
+        startActivity(withNext(watchIntent(s, e)));
+    }
+
+    static final int NEXT_SITES = 12;
+
+    /** Adds the other sites that open this very title (or its episode) by its number, for when this one does not play it. */
+    android.content.Intent withNext(android.content.Intent in) {
+        String own = Sites.name(Sites.hostOf(in.getStringExtra("siteUrl"))), kind = kinds()[0];
+        List<String> out = new ArrayList<>();
+        for (Sites.Site s : options()) {
+            if (out.size() >= NEXT_SITES * 3) break;
+            if (s.key().equals(own) || !Sites.hasLink(s.url, kind) || Sites.cloudflare(s.url)) continue;
+            String link = Sites.deeplink(s.url, t);
+            out.add(s.name);
+            out.add(s.url);
+            out.add(link == null ? s.url : link);
+        }
+        return in.putExtra("nextSites", out.toArray(new String[0]));
+    }
+
+    /** What opens an episode (null: where the series was left, else its first; a film) on a site. */
+    android.content.Intent watchIntent(Sites.Site s, Catalog.Episode e) {
         // Watch on a series carries on where it was left, on any site (the next episode after a finished one), else starts the first,
         // with the loading screen while the app finds and plays it. A site that has episode pages but no page for the show (most anime sites) needs that.
         if (e == null && t.series()) {
@@ -832,8 +902,8 @@ public class TitleActivity extends Home {
             for (Catalog.Episode x : t.episodes)
                 if (at != null ? x.season == at[0] && x.number == at[1] : e == null || x.season < e.season || (x.season == e.season && x.number < e.number)) e = x;
         }
-        startActivity(withTitle(titleIntent(s))
-            .putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number));
+        return withTitle(titleIntent(s))
+            .putExtra("season", e == null ? 0 : e.season).putExtra("episode", e == null ? 0 : e.number);
     }
 
     // What the native player needs to look up subtitles for this title

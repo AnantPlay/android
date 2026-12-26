@@ -30,7 +30,7 @@ final class Sniffer {
 
     private final List<Hit> manifests = new CopyOnWriteArrayList<>();
     private final List<String> subs = new CopyOnWriteArrayList<>();
-    private final Runnable onSeen, onFound;
+    private volatile Runnable onSeen, onFound;
     private volatile boolean armed = true, pending;
     private volatile String handed = "";   // folder of the stream last given to the player
     private String key = "";
@@ -40,6 +40,12 @@ final class Sniffer {
 
     /** @param onSeen runs on the main thread when a stream first shows up; @param onFound runs there shortly after, to hand it over */
     Sniffer(Runnable onSeen, Runnable onFound) {
+        this.onSeen = onSeen;
+        this.onFound = onFound;
+    }
+
+    /** Another screen takes the page over. */
+    void listen(Runnable onSeen, Runnable onFound) {
         this.onSeen = onSeen;
         this.onFound = onFound;
     }
@@ -316,7 +322,7 @@ final class Sniffer {
         // Wait a moment: a master playlist usually follows the variant that was asked for first
         if (armed && !pending) {
             pending = true;
-            App.main.post(onSeen);
+            App.main.post(() -> onSeen.run());
             App.main.postDelayed(() -> {
                 pending = false;
                 if (armed) onFound.run();

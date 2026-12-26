@@ -94,7 +94,7 @@ public class PlayerActivity extends Activity {
     long hideAt;
     LinearLayout chipRow, centerRow;
     final List<LinearLayout> chips = new ArrayList<>();
-    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
+    LinearLayout chipCast, chipRotate, chipEpisodes, chipPrev, chipNext, chipDub, chipServers, chipNextSite, chipQuality, chipSubs, chipSpeed, chipDownload, chipMore, chipHome;
     boolean downloadInMore;   // phone: the row is narrow, so Download (picked now and then) is in More; Quality stays in the row
     boolean audioFromPage;   // the language button lists the page's languages (Sub / Dub, English / Hindi), not the stream's audio tracks
     Catalog.Title seriesInfo;   // the series playing, with its episodes (for Episodes and Next)
@@ -619,6 +619,12 @@ public class PlayerActivity extends Activity {
             if (sibs.size() > 1) channelsShelf(); else if (seriesInfo != null) episodesPanel(); else moreShelf();
         });
         chipServers = chip(R.drawable.ic_p_servers, () -> pickServer());
+        chipNextSite = chip(R.drawable.ic_p_next_site, () -> {   // the same title on the next site, from here on
+            WebActivity page = WebActivity.active;
+            if (page == null) return;
+            page.pendingNextSite = true;
+            finish();
+        });
         chipSubs = chip(R.drawable.ic_p_subs, () -> pickTrack(player.getCurrentTracks(), C.TRACK_TYPE_TEXT, App.t(R.string.player_subtitles), true));
         chipSpeed = chip(R.drawable.ic_p_speed, this::pickSpeed);
         chipDownload = chip(R.drawable.ic_download, this::confirmDownload);
@@ -1062,6 +1068,7 @@ public class PlayerActivity extends Activity {
         String cur = "";
         if (page != null) for (String[] v : page.servers.values()) if (!v[1].isEmpty()) cur = v[0];
         show(chipServers, page != null && !page.servers.isEmpty(), cur.isEmpty() ? App.t(R.string.player_servers) : App.t(R.string.player_servers_now, cur));
+        show(chipNextSite, page != null && page.hasNextSite(), App.t(R.string.web_next_site));
         int video = 0, audio = 0, text = 0;
         String audioNow = "", textNow = null;
         for (Tracks.Group g : t.getGroups()) {
