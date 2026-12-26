@@ -1083,6 +1083,14 @@ public class WebActivity extends Activity {
         if (!script.isEmpty()) v.evaluateJavascript(script + "(" + JSONObject.quote(q) + "," + JSONObject.quote(y.find() ? y.group() : "") + "," + pickOnly + ")", null);
     }
 
+    /** The page's servers, languages and qualities are read: a stream waiting for that goes to the player. */
+    void scanned() {
+        scanDone = true;
+        android.util.Log.i("open", "scanned servers=" + servers.size() + " audios=" + audios.size() + " qualities=" + qualities.size());
+        if (tryPreferredAudio()) return;   // the page restarts in your language: the hand-off follows with that stream
+        if (handoffWaiting) { App.main.removeCallbacks(waitedHandoff); waitedHandoff.run(); }
+    }
+
     static void stream(Sniffer sniffer, String url, boolean dash, String referer, String origin) {
         Map<String, String> h = new HashMap<>();
         if (!referer.isEmpty()) h.put("Referer", referer);
@@ -1133,13 +1141,10 @@ public class WebActivity extends Activity {
         }
 
         @JavascriptInterface public void scanDone() {
-            App.main.postDelayed(() -> {
-                scanDone = true;
-                android.util.Log.i("open", "scanned servers=" + servers.size() + " audios=" + audios.size() + " qualities=" + qualities.size());
-                if (tryPreferredAudio()) return;   // the page restarts in your language: the hand-off follows with that stream
-                if (handoffWaiting) { App.main.removeCallbacks(waitedHandoff); waitedHandoff.run(); }
-            }, 250);
+            App.main.postDelayed(WebActivity.this::scanned, 250);
         }
+
+        void ready() { scanned(); }   // from a page opened ahead (Ahead)
 
         @JavascriptInterface public void openNative() {
             runOnUiThread(WebActivity.this::playNative);
@@ -1533,10 +1538,10 @@ public class WebActivity extends Activity {
             web.requestFocus();
             if (ahead.finished) client.onPageFinished(web, web.getUrl());
             scanGen = 1;   // the scan it made while it waited
-            boolean read = sniffer.has() && ahead.relay.handOn();   // its servers and languages are known already: no second look
             if (sniffer.has()) {
-                if (!read) onSeen();
-                App.main.postDelayed(() -> { if (sniffer.has()) onStream(); }, 100);
+                // its servers and languages are read, or being read: no second look. Handed over before the page is first drawn, which takes seconds on a slow TV
+                if (!ahead.relay.handOn()) onSeen();
+                App.main.post(() -> { if (sniffer.has()) onStream(); });
             }
         }
     }

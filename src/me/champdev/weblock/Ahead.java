@@ -83,7 +83,8 @@ final class Ahead {
 
     /** Its stream is known: its servers, languages and qualities are read now, while there is time. */
     private void found() {
-        if (now != this) return;
+        if (now != this || relay.asked) return;
+        relay.asked = true;
         android.util.Log.i("open", "ahead has its stream");
         web.evaluateJavascript("postMessage({fp:'servers',gen:1},'*')", null);
         App.main.postDelayed(this::rest, 8000);
@@ -157,19 +158,23 @@ final class Ahead {
         private final Ahead page;
         volatile WebActivity.Bridge to;
         private final java.util.List<String> lists = new java.util.ArrayList<>();   // what the scan found, frame by frame; main thread
-        private boolean scanned;
+        private boolean asked, scanned;
 
         Relay(Ahead page) { this.page = page; }
 
         @JavascriptInterface public boolean ahead() { return !page.taken; }
-        /** Gives the screen that took the page what the scan found; false when it had not ended or found nothing (it looks again then). */
+        /** Gives the screen that took the page what the scan found, now or when it ends; false when there was none or it found nothing (it looks itself then). */
         boolean handOn() {
-            boolean any = false;
+            boolean any = !scanned;
             for (String l : lists) any |= l.length() > 2;   // "[]": a frame with nothing
-            if (!scanned || !any) return false;
-            for (String l : lists) to.servers(l, 1);
-            to.scanDone();
+            if (!asked || !any) return false;
+            if (scanned) give();
             return true;
+        }
+
+        private void give() {
+            for (String l : lists) to.servers(l, 1);
+            App.main.post(to::ready);   // after the lists, which are put in place the same way
         }
 
         @JavascriptInterface public void servers(String json, int gen) { if (to != null) to.servers(json, gen); else App.main.post(() -> lists.add(json)); }
@@ -181,7 +186,7 @@ final class Ahead {
             App.main.postDelayed(() -> {   // the frames answer a moment after the page
                 scanned = true;
                 android.util.Log.i("open", "ahead scanned " + lists.size());
-                page.rest();
+                if (to != null) give(); else page.rest();   // taken while it was looking
             }, 1500);
         }
         @JavascriptInterface public void openNative() { if (to != null) to.openNative(); }
