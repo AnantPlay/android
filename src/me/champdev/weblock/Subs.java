@@ -263,25 +263,19 @@ final class Subs {
      * as it was, with no new sync. The newest 300 are kept.
      */
     static void rememberTiming(List<String> keys, String sub, long delay, double rate) {
-        rememberTiming(keys, sub, delay, rate, null);
-    }
-
-    /** with the engine's piecewise map; the JSON goes in "map" (old entries have none and load as before). */
-    static void rememberTiming(List<String> keys, String sub, long delay, double rate, SubSync.SyncMap map) {
         try {
             JSONObject all = new JSONObject(App.prefs.getString("subTiming", "{}"));
-            for (String k : keys) { all.remove(k); all.put(k, new JSONObject().put("sub", sub).put("delay", delay).put("rate", rate)
-                .put("map", map == null ? "" : map.toJson())); }
+            for (String k : keys) { all.remove(k); all.put(k, new JSONObject().put("sub", sub).put("delay", delay).put("rate", rate)); }
             while (all.length() > 300) all.remove(all.keys().next());
             App.prefs.edit().putString("subTiming", all.toString()).apply();
         } catch (Exception ignored) { }
     }
 
-    /** The timing kept for this video when it was for this same file, else null. */
+    /** The timing kept for this video when it was for this same file, else null (one with a "map" is from a test build that lined files up wrong). */
     static JSONObject rememberedTiming(List<String> keys, String sub) {
         try {
             JSONObject all = new JSONObject(App.prefs.getString("subTiming", "{}"));
-            for (String k : keys) { JSONObject o = all.optJSONObject(k); if (o != null && sub.equals(o.optString("sub"))) return o; }
+            for (String k : keys) { JSONObject o = all.optJSONObject(k); if (o != null && !o.has("map") && sub.equals(o.optString("sub"))) return o; }
         } catch (Exception ignored) { }
         return null;
     }
@@ -302,10 +296,6 @@ final class Subs {
 
     /** Subtitle timing for the video playing now, in ms (not saved): positive shows them later, negative earlier. Read on the player's thread. */
     static volatile long delayMs;
-
-    /** the auto-sync engine's piecewise map for the file playing now (null = none; the
-     *  manual Timing in delayMs still applies on top of it). Read on the player's render thread. */
-    static volatile SubSync.SyncMap warp;
 
     static String delayLabel() {
         return delayMs == 0 ? App.t(R.string.subs_in_sync) : String.format(Locale.ROOT, "%+.1f s", delayMs / 1000f);

@@ -24,6 +24,12 @@ public class SubSyncTest {
         return l;
     }
 
+    static float[] played(float[] film, int at) {
+        float[] l = film.clone();
+        for (int i = at; i < l.length; i++) l[i] = -1;
+        return l;
+    }
+
     public static void main(String[] a) {
         String srt = "1\n00:00:01,120 --> 00:00:04,189\nhello\n\n2\n01:02:03,5 --> 01:02:04,250\nbye\n";
         List<long[]> c = SubSync.cues(srt);
@@ -54,6 +60,25 @@ public class SubSyncTest {
             "1\n01:59:58,000 --> 02:00:03,000\nAt 10:00, the 3.50 bus\n");
         check("rescale vtt", SubSync.rescale("WEBVTT\n\n59:00.250 --> 59:59.000 line:90%\nx", 2), "WEBVTT\n\n1:58:00.500 --> 1:59:58.000 line:90%\nx".replace("1:5", "01:5"));
         check("rescale ass", SubSync.rescale("Dialogue: 0,0:00:05.12,0:00:07.00,Default,,0,0,0,,At 0:00:09.00", 0.5), "Dialogue: 0,0:00:02.56,0:00:03.50,Default,,0,0,0,,At 0:00:09.00");
+        // followed through 28 minutes: lined up once, then left alone; another film's lines are never lined up
+        float[] film = level(cues, 12_000, 28 * 60_000, r);
+        SubSync.Tracker k = new SubSync.Tracker(cues);
+        int moves = 0;
+        for (int at = 0; at < film.length; at += 200) if (k.check(played(film, at), at) != null) moves++;
+        check("lined up once, right", k.held == null ? null : Math.abs(k.held.offsetMs - 12_000) <= 200 && moves == 1, true);
+        // a minute of the film is missing from minute 14 on
+        float[] cut = new float[film.length];
+        Arrays.fill(cut, -1);
+        System.arraycopy(film, 0, cut, 0, 8400);
+        System.arraycopy(film, 9000, cut, 8400, film.length - 9000);
+        k = new SubSync.Tracker(cues);
+        for (int at = 0; at < 13_800; at += 200) k.check(played(cut, at), at);
+        check("a cut is followed", k.held == null ? null : Math.abs(k.held.offsetMs + 48_000) <= 300, true);
+        List<long[]> another = new ArrayList<>();
+        for (long t = 20_000; t < 40 * 60_000; ) { long len = 800 + r.nextInt(3500); another.add(new long[]{t, t + len}); t += len + 300 + r.nextInt(6000); }
+        k = new SubSync.Tracker(another);
+        for (int at = 0; at < film.length; at += 200) k.check(played(film, at), at);
+        check("another film's file is left alone", k.held, null);
         System.out.println(fails == 0 ? "all passed" : fails + " failed");
         if (fails > 0) System.exit(1);
     }

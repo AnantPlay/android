@@ -166,7 +166,6 @@ public class PlayerActivity extends Activity {
         if (url == null) { finish(); return; }
         base = Sniffer.path(url);
         Subs.delayMs = 0;   // timing belongs to one video
-        Subs.warp = null;   // ... and so does the engine's map
         // The manifest says fullUser: a phone opens the player the way it is held (no landscape flash), a TV is landscape anyway.
         // The Full screen button turns a phone by hand.
         if (getIntent().hasExtra("mime")) {   // a channel: the row or filtered grid it was picked from, else its category's neighbours
@@ -1324,35 +1323,9 @@ public class PlayerActivity extends Activity {
                 int from = list.size();
                 super.buildTextRenderers(c, out, l, mode, list);
                 for (int i = from; i < list.size(); i++) list.set(i, new androidx.media3.exoplayer.ForwardingRenderer(list.get(i)) {
-                    // the Timing setting moves the clock. the auto-sync engine's piecewise
-                    // map adds its own time-varying shift (file-time t shows at t + map(t); a cue list is
-                    // re-derived from the queried position on every render, so the shift changes what is
-                    // on screen without a reload, without touching track selection and without a gap.
-                    @Override public void render(long pos, long elapsed) throws androidx.media3.exoplayer.ExoPlaybackException {
-                        long s = shift(pos);
-                        // the subtitle clock jumped by more than 5 s while the video ran on (a map joint crossed, a new map or Timing):
-                        // cues it went back over are gone from the renderer and cues ahead may not be read yet, so the player is sought
-                        // to where it is and the track reads them again (a seek resets this through resetPosition)
-                        if (lastPos != C.TIME_UNSET && Math.abs((s - lastShift) - (pos - lastPos)) > 5_000_000 && SystemClock.elapsedRealtime() - resetAt > 3000) {
-                            resetAt = SystemClock.elapsedRealtime();
-                            App.main.post(() -> { if (player != null) player.seekTo(player.getCurrentPosition()); });
-                        }
-                        lastPos = pos;
-                        lastShift = s;
-                        super.render(s, elapsed);
-                    }
+                    @Override public void render(long pos, long elapsed) throws androidx.media3.exoplayer.ExoPlaybackException { super.render(pos - Subs.delayMs * 1000, elapsed); }   // the Timing setting moves the clock
 
-                    @Override public void resetPosition(long pos, boolean joining) throws androidx.media3.exoplayer.ExoPlaybackException {
-                        lastPos = pos;
-                        lastShift = shift(pos);
-                        super.resetPosition(lastShift, joining);
-                    }
-
-                    long lastPos = C.TIME_UNSET, lastShift, resetAt;
-
-                    long shift(long pos) {
-                        return SubSync.shift(pos, Subs.delayMs, Subs.warp);   // the map's time-varying shift, the manual Timing on top
-                    }
+                    @Override public void resetPosition(long pos, boolean joining) throws androidx.media3.exoplayer.ExoPlaybackException { super.resetPosition(pos - Subs.delayMs * 1000, joining); }
                 });
             }
 
@@ -2990,9 +2963,9 @@ public class PlayerActivity extends Activity {
     String pickedSubUrl;   // the address of the file picked from a subtitle source (what its timing is kept under)
     String syncId;         // the file being lined up: its timing is kept for this video under this
 
-    /** Keeps the timing now (auto-sync's or yours) for this video and file: with the engine's map when one holds. */
+    /** Keeps the timing now (auto-sync's or yours) for this video and file. */
     void saveTiming() {
-        if (syncId != null) Subs.rememberTiming(subKeys(false), syncId, Subs.delayMs, syncRate, Subs.warp);
+        if (syncId != null) Subs.rememberTiming(subKeys(false), syncId, Subs.delayMs, syncRate);
     }
 
 
@@ -3012,7 +2985,8 @@ public class PlayerActivity extends Activity {
     MediaItem.SubtitleConfiguration syncConf;   // the file being lined up
     String syncText;                             // its text as it came, for a copy stretched to another frame rate
     double syncRate = 1;                         // the frame rate fix shown now (1 = none)
-    boolean syncFixed, syncLoud;                 // lined up once; you asked (Sync to audio): say what happens, also when it can't
+    boolean syncLoud;                            // you asked (Sync to audio): say what happens, also when it can't
+    SubSync.Tracker track;                       // decides when the lines move (and when not)
 
     /** The subtitle track picked (null = Off): a file, ours or the page's, gets lined up with the speech; the stream's own track stops it. */
     void syncFor(androidx.media3.common.Format f) {
@@ -3028,17 +3002,17 @@ public class PlayerActivity extends Activity {
         syncConf = conf;
         syncCues = null;
         scanMeter = null;
-        scanToMs = -1;   // the new file gets its own look-ahead window (a scan under way for the old one ends with it)
+        scanToMs = 0;
+        scans = 0;
+        syncSaid = false;
+        track = null;
         syncRate = 1;
         syncTries = 0;
-        syncFixed = false;
-        syncSeen = null;
         syncId = "opensubtitles".equals(conf.id) && pickedSubUrl != null ? pickedSubUrl : String.valueOf(conf.uri);
         JSONObject kept = syncLoud ? null : Subs.rememberedTiming(subKeys(true), syncId);   // Sync to audio asks for a fresh one
-        Subs.warp = null;   // the file changed; a remembered map (if any) is restored below as the starting point
         if (kept != null) {
             long delay = kept.optLong("delay");
-            if (Math.abs(delay - Subs.delayMs) > 5000) App.main.post(() -> { if (player != null) player.seekTo(player.getCurrentPosition()); });   // the track picks up its new place
+            if (Math.abs(delay - Subs.delayMs) > 5000) App.main.post(this::rereadSubs);
             Subs.delayMs = delay;
         } else say(App.t(R.string.player_subs_syncing));
         syncSet = Subs.delayMs;
@@ -3051,12 +3025,10 @@ public class PlayerActivity extends Activity {
                     if (syncConf != conf || cues.isEmpty()) return;
                     syncText = text;
                     syncCues = cues;
+                    track = new SubSync.Tracker(cues);
                     if (kept != null) {   // lined up before: as it was, no new sync (a stretched file is stretched again)
-                        String mapJson = kept.optString("map", "");
-                        if (!mapJson.isEmpty()) { SubSync.SyncMap prior = SubSync.SyncMap.fromJson(mapJson); if (prior != null) { Subs.warp = prior; Log.i("SubSync", "map restored: " + prior.describe()); } }   // the remembered map starts off; the engine re-validates on fresh evidence
-                        syncFixed = true;
                         double rate = kept.optDouble("rate", 1);
-                        if (rate != 1) stretchSubtitle(new SubSync.Fit(Subs.delayMs, rate, 0));   // says "synced" itself when the copy is on
+                        if (rate != 1) stretchSubtitle(new SubSync.Fit(Subs.delayMs, rate, 0, 0));   // says "synced" itself when the copy is on
                         else say(App.t(R.string.player_subs_synced, syncLabel()));
                         return;
                     }
@@ -3072,37 +3044,32 @@ public class PlayerActivity extends Activity {
     Map<String, String> streamHeaders = new HashMap<>();
     String streamUa = "", streamUrl = "";
     SpeechMeter scanMeter;   // the sound fetched ahead for the file being lined up (AudioScan), merged with what has played
+    long scanToMs;           // how far it was fetched
+    int scans;               // how many stretches of it
 
     /** Fetches and measures 2.5 minutes of sound around the densest dialogue of the next 15 minutes, as fast as it comes; checks at once when done.
-     *  rolling: called again from the 1 s tick when the playhead is within 30 s of the window measured so far (scanToMs), so the
-     *  look-ahead keeps moving ahead of the playhead instead of running out mid-film. One scan at a time (scanBusy). */
+     *  Not lined up by it: another stretch, three at most (2 minutes of sound are right 4 times in 10, 8 minutes nearly always); one on a 1 GB TV or mobile data. */
     void scanAhead(MediaItem.SubtitleConfiguration conf, List<long[]> cues) {
         if (player == null || player.isCurrentMediaItemLive() || getIntent().hasExtra("mime")) return;   // live: nothing ahead to fetch
-        if (scanBusy) return;   // the rolling refetch waits for the scan under way
-        long from = AudioScan.densest(cues, Math.max(0, player.getCurrentPosition() - 30000));
-        long to = from + 130000;
-        SpeechMeter m = scanMeter = new SpeechMeter();
+        if (scans > 0 && (scans >= 3 || App.lowRam() || ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).isActiveNetworkMetered())) return;
+        scans++;
+        long from = AudioScan.densest(cues, Math.max(scanToMs, player.getCurrentPosition() - 30000)), to = scanToMs = from + 130000;
+        if (scanMeter == null) scanMeter = new SpeechMeter();
+        SpeechMeter m = scanMeter;
         String url = streamUrl;
         Map<String, String> h = new HashMap<>(streamHeaders);
         h.put("User-Agent", streamUa);   // the way the player asks, its User-Agent too: a CDN that refuses Java's own would refuse the scan
         String headers = new JSONObject(h).toString();
         boolean dash = getIntent().getBooleanExtra("dash", false);
-        scanBusy = true;
         App.io.execute(() -> {
-            long t0 = android.os.SystemClock.elapsedRealtime();
+            long t0 = SystemClock.elapsedRealtime();
             boolean ok = AudioScan.scan(url, headers, dash, Math.max(0, from - 20000), to, m, () -> syncConf != conf || isFinishing());
-            Log.i("SubSync", "scan " + (ok ? "done" : "not possible") + " in " + (android.os.SystemClock.elapsedRealtime() - t0) + " ms, from " + from / 1000 + " s");
-            runOnUiThread(() -> {
-                scanBusy = false;
-                if (syncConf != conf || Subs.delayMs != syncSet) return;   // another file took over: its own scan is due
-                if (ok) {
-                    scanToMs = to;   // rolling: the next stretch is due when the playhead is 30 s short of this one's end
-                    App.main.removeCallbacks(syncCheck);
-                    App.main.post(syncCheck);
-                } else scanToMs = (player == null ? 0 : player.getCurrentPosition()) + 60000;   // no look-ahead here: try again in 30 s of play, not every tick
-            });
+            Log.i("SubSync", "scan " + (ok ? "done" : "not possible") + " in " + (SystemClock.elapsedRealtime() - t0) + " ms, from " + from / 1000 + " s");
+            runOnUiThread(() -> { if (ok && syncConf == conf && Subs.delayMs == syncSet) { scanLanded = true; App.main.removeCallbacks(syncCheck); App.main.post(syncCheck); } });
         });
     }
+
+    boolean scanLanded;   // the next check is the first with a new stretch: if it does not line the file up, another stretch is fetched
 
     /** A subtitle file's text: a local one, or the page's, asked for the way the player asks (its headers and the site's cookie). Off the main thread. */
     String subtitleText(Uri uri) throws java.io.IOException {
@@ -3127,158 +3094,80 @@ public class PlayerActivity extends Activity {
         syncSet = Subs.delayMs;
         syncLoud = true;
         syncTries = 0;
-        syncSeen = null;
+        if (syncCues != null) track = new SubSync.Tracker(syncCues);
+        if (syncCues != null && scanMeter == null) scanAhead(syncConf, syncCues);   // lined up from memory so far: nothing was fetched yet
         say(App.t(R.string.player_subs_listening));
         App.main.removeCallbacks(syncCheck);
         App.main.post(syncCheck);
     }
 
-    /** the continuous engine's tick. The shipped syncCheck logic (its confirm discipline,
-     *  its windows, its logging) is unchanged below; what changed is the cadence and the evidence:
-     *  every second, with a rolling look-ahead merged in (the scan meter is refetched ahead of the
-     *  playhead as it advances, so a cut an hour in is measured before its cues display), and the
-     *  accepted answer is a PIECEWISE map (fitMap), applied to the renderer as a time-varying
-     *  shift (Subs.warp) instead of one global delay: a mid-film offset change does not wait for
-     *  the 2-minute follow-up or move the whole file.
-     *  Cadence: the fit itself every 2 s (it measures ~90 ms at the window size); the tick still
-     *  runs every second for freeze/apply bookkeeping. */
-    static final int SYNC_PAST_MS = 90_000, SYNC_AHEAD_MS = 150_000;
-    long syncNextFitAt = 0;   // the playhead the next fit waits for (the last fit's + 2 s)
-    long syncLastFitPos = -1;   // where the last fit ran: a seek back past it makes the next fit due at once
-    long scanToMs = -1;   // rolling look-ahead: the current scan's end; the next stretch is measured when the playhead is 30 s short of it
-    boolean scanBusy;   // at most one look-ahead scan in flight (the rolling refetch waits its turn)
-
+    /** Every 20 s: lines the file up once it is sure, then follows it (a scene cut or added, a slow drift). Never once you set the timing yourself. */
     final Runnable syncCheck = new Runnable() {
         @Override public void run() {
             App.main.removeCallbacks(this);
-            if (player == null || isFinishing() || syncCues == null || Subs.delayMs != syncSet) return;
+            if (player == null || isFinishing() || track == null || Subs.delayMs != syncSet) return;
             if (syncBusy) { syncAgain = true; return; }   // one check at a time: this one runs when the one under way is back
-            long pos = player.getCurrentPosition();
-            // rolling look-ahead: the scan measures the next ~2.5 min around the densest dialogue; when
-            // the playhead enters its last 30 s, the NEXT stretch is measured too (one scan at a time), so a
-            // cut further ahead is fitted before its first wrong cue displays.
-            // Not on a 1 GB TV or a metered connection (mobile data): there only the first stretch is fetched, the rest is heard as it plays
-            if (!App.lowRam() && !scanBusy && scanToMs > 0 && pos > scanToMs - 30000 && !((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).isActiveNetworkMetered()) scanAhead(syncConf, syncCues);
-            // Throttle: fit at most every 2 s of playhead (a paused or buffering player keeps its
-            // last fit, so it does not refit the same spot every tick): except after a seek back
-            // past where the last fit ran: that spot must be re-fitted at once, not in minutes.
-            if (pos < syncNextFitAt && pos > syncLastFitPos - 5000) {
-                App.main.postDelayed(this, 1000);
-                return;
-            }
             syncBusy = true;
             float[] level = meter.snapshot();
             if (scanMeter != null) { float[] ahead = scanMeter.level; for (int i = 0; i < level.length; i++) if (level[i] < 0) level[i] = ahead[i]; }
-            // only the stretch around where you are (wider ahead: the rolling look-ahead
-            // measures a cut BEFORE its first wrong cue displays): a print with a cut or a slow
-            // drift has another offset an hour later
-            int at = (int) (pos / SubSync.BIN_MS);
-            int past = SYNC_PAST_MS / SubSync.BIN_MS, aheadBins = SYNC_AHEAD_MS / SubSync.BIN_MS;
-            for (int i = 0; i < level.length; i++) if (i < at - past || i > at + aheadBins) level[i] = -1;
-            List<long[]> cues = syncCues;
-            MediaItem.SubtitleConfiguration conf = syncConf;
-            int tries = ++syncTries;
+            int at = (int) (player.getCurrentPosition() / SubSync.BIN_MS);
+            boolean landed = scanLanded;
+            scanLanded = false;
+            SubSync.Tracker t = track;
             App.io.execute(() -> {
                 int heard = 0;
                 for (float v : level) if (v >= 0) heard++;
                 SubSync.Fit found = null;
-                SubSync.SyncMap map = null;
-                boolean both = false;
-                long began = SystemClock.elapsedRealtime();
                 try {
-                    found = SubSync.fit(level, cues);
-                    map = SubSync.fitMap(level, cues, found);   // the piecewise map of the same evidence
-                    Log.i("SubSync", (heard / 10) + " s heard: " + (found == null ? "not sure" : found.offsetMs + " ms x" + found.rate)
-                        + (map == null ? "" : " map " + map.describe()) + " | " + SubSync.why);
-                    both = found != null && SubSync.halvesAgree(level, cues, found);   // each half of what was heard says the same on its own
+                    found = t.check(level, at);
+                    Log.i("SubSync", heard / 10 + " s heard: " + (found == null ? "stays" : found.offsetMs + " ms x" + found.rate) + " | " + SubSync.why);
                 } catch (RuntimeException e) {
-                    Log.w("SubSync", "fit", e);   // the next check still comes
+                    Log.w("SubSync", "check", e);   // the next one still comes
                 }
                 SubSync.Fit fit = found;
-                final SubSync.SyncMap mapOut = map;   // captured by the lambda below
-                boolean halves = both;
-                long took = SystemClock.elapsedRealtime() - began;
-                int seconds = heard / 10;
+                boolean silent = heard == 0;
                 runOnUiThread(() -> {
                     syncBusy = false;
-                    syncNextFitAt = pos + Math.max(2000, Math.min(10000, took * 20));   // every 2 s where a fit takes under 0.1 s (a phone); a slow TV spends 5% of its time on it, and waits 10 s at most
-                    syncLastFitPos = pos;
-                    if (syncConf == conf && Subs.delayMs == syncSet && player != null && !isFinishing()) synced(fit, mapOut, seconds, tries, halves);
+                    if (track == t && Subs.delayMs == syncSet && player != null && !isFinishing()) {
+                        synced(fit, silent);
+                        if (landed && t.held == null) scanAhead(syncConf, syncCues);
+                        if (!t.over()) App.main.postDelayed(syncCheck, 20000);
+                    }
                     if (syncAgain) { syncAgain = false; App.main.post(syncCheck); }
-                    else if (syncConf == conf && !isFinishing()) App.main.postDelayed(syncCheck, 1000);
                 });
             });
         }
     };
 
-    SubSync.Fit syncSeen;   // the last check's answer: a change is made only when the next check, with more heard, says the same
-    int syncAgree, syncFrom;   // how many checks in a row said it, and how much had been heard (s) at the first of them
     boolean syncBusy, syncAgain;   // a check is under way; another was asked for meanwhile
-    SubSync.SyncMap syncSeenMap;   // the last check's map (its own confirm rule)
-    long lastMapApplyAt;    // when the last map change was applied (rate limit)
 
-    /** keeps the engine's piecewise map with the timing (loads back as the starting map). */
-    void saveTimingMap(SubSync.SyncMap map) {
-        if (syncId != null) Subs.rememberTiming(subKeys(false), syncId, Subs.delayMs, syncRate, map);
-    }
-
-    void synced(SubSync.Fit fit, SubSync.SyncMap map, int heard, int tries, boolean halves) {
-        boolean more = syncFixed || tries < 60;   // unsure: about 20 minutes of trying; lined up: it keeps following
-        // a piecewise map accepted -> it goes to the renderer as the time-varying shift.
-        // The global fit's confirm discipline still guards the FIRST application (a weak map
-        // must not grab the file); once applied, a materially different map (> 250 ms at the
-        // playhead) takes over on its own evidence, at most once per 3 s (no flapping).
-        if (map != null && !map.isPlain()) {
-            boolean have = Subs.warp != null && !Subs.warp.isPlain();
-            long at = player.getCurrentPosition();
-            long now = have ? Subs.warp.delayAt(at) : 0;
-            long want = map.delayAt(at);
-            // the same confirm rule as the global fit (two checks agreeing on their own, or halves)
-            boolean sameAsSeen = syncSeenMap != null && Math.abs(syncSeenMap.delayAt(at) - want) <= 500;
-            boolean confirmedMap = halves || sameAsSeen && map.sharp >= SubSync.SHARP + 1;
-            boolean due = SystemClock.elapsedRealtime() - lastMapApplyAt > 3000;   // at most one change per 3 s
-            if (confirmedMap && ((have && Math.abs(want - now) >= 250 && due) || !have)) {
-                Subs.warp = map;
-                // the first map REPLACES the engine's single offset (both were corrections for the same
-                // thing; keeping both would shift the renderer twice). A manual Timing of your own is
-                // stored with the map and rides on top: it is not touched here.
-                if (!have) Subs.delayMs = syncSet = 0;
-                lastMapApplyAt = SystemClock.elapsedRealtime();
-                saveTimingMap(map);
-                syncFixed = true;
-                say(App.t(R.string.player_subs_synced, syncLabel()));
-                Log.i("SubSync", "map applied" + (have ? "" : " (first)") + ": " + map.describe());
-            }
-            syncSeenMap = map;
-        }
-        if (fit == null) {   // no global answer (the map, if any, is already handled): nothing to confirm; the 1 s loop re-schedules the next tick
-            syncSeen = null;
-            if (heard == 0 && tries >= 3) { if (syncLoud) say(App.t(R.string.player_subs_no_sound)); syncLoud = false; }   // the sound goes past the app (straight to an amplifier)
-            else if (!more) { if (syncLoud) say(App.t(R.string.player_subs_sync_failed)); syncLoud = false; }
+    /** A check's answer: the new place of the lines, null = they stay. */
+    void synced(SubSync.Fit fit, boolean silent) {
+        syncTries++;
+        if (fit == null) {
+            if (syncLoud && silent && syncTries >= 3) { say(App.t(R.string.player_subs_no_sound)); syncLoud = false; }   // the sound goes past the app (straight to an amplifier)
+            else if (syncLoud && track.over()) { say(App.t(R.string.player_subs_sync_failed)); syncLoud = false; }
             return;
         }
-        boolean mapActive = Subs.warp != null && !Subs.warp.isPlain();   // while a map holds the file the single offset stays out of the renderer (no double correction)
-        // Sure at once when both halves of what was heard say it on their own. Else the same answer again: twice for a clear winner, three
-        // times with 30 s more heard for a weaker one (checks share most of what they heard; a chance peak moves as new sound comes in)
-        boolean same = syncSeen != null && syncSeen.rate == fit.rate && Math.abs(syncSeen.offsetMs - fit.offsetMs) <= 500;
-        syncAgree = same ? syncAgree + 1 : 1;
-        if (!same) syncFrom = heard;
-        boolean confirmed = halves || same && fit.sharp >= SubSync.SHARP + 1 || syncAgree >= 3 && heard - syncFrom >= 30;
-        syncSeen = fit;
-        if (!confirmed) { App.main.postDelayed(syncCheck, 10000); return; }
-        Log.i("SubSync", "lined up: " + fit.offsetMs + " ms x" + fit.rate + " after " + heard + " s heard");
-        if (fit.rate != syncRate) stretchSubtitle(fit);
-        else if (!mapActive && Math.abs(fit.offsetMs - Subs.delayMs) >= (syncFixed ? 400 : 250)) {   // a map already corrects the file: one correction, not two
-            boolean jump = Math.abs(fit.offsetMs - Subs.delayMs) > 5000;
-            Subs.delayMs = syncSet = fit.offsetMs;
-            if (jump) player.seekTo(player.getCurrentPosition());   // the subtitle track picks up its new place
-            say(App.t(R.string.player_subs_synced, syncLabel()));
-        } else if (syncLoud || !syncFixed) say(App.t(R.string.player_subs_synced, syncLabel()));   // the first answer always ends "Syncing subtitles…"
-        if (fit.rate == syncRate) saveTiming();
-        syncFixed = true;
+        if (fit.rate != syncRate) { stretchSubtitle(fit); syncLoud = false; return; }
+        long by = Math.abs(fit.offsetMs - Subs.delayMs);
+        boolean first = !syncSaid;
+        syncSaid = true;
+        if (by >= 250) Subs.delayMs = syncSet = fit.offsetMs;
+        if (by > 5000) rereadSubs();
+        if (first || syncLoud || by > 2000) say(App.t(R.string.player_subs_synced, syncLabel()));   // a small trim goes unsaid
         syncLoud = false;
-        syncSeen = null;
-        if (more) App.main.postDelayed(syncCheck, 120000);
+        saveTiming();
+    }
+
+    boolean syncSaid;   // "Syncing subtitles…" got its answer for this file
+
+    /** The subtitle track picks up its new place: a seek to where the video is, to the very frame (the usual jump to the nearest keyframe moved the picture seconds back or on). */
+    void rereadSubs() {
+        if (player == null) return;
+        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.EXACT);
+        player.seekTo(player.getCurrentPosition());
+        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
     }
 
     /**
@@ -3328,7 +3217,6 @@ public class PlayerActivity extends Activity {
                     for (int i = 0; i < subList.size(); i++) subList.set(i, subList.get(i) == conf ? copy : subList.get(i).buildUpon().setSelectionFlags(0).build());
                     syncConf = copy;
                     syncRate = fit.rate;
-                    Subs.warp = null;   // the file's times just changed (rescaled): the old map no longer describes it
                     Subs.delayMs = syncSet = fit.offsetMs;
                     reloadSubtitles();
                     saveTiming();
