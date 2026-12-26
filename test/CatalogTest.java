@@ -20,6 +20,9 @@ public class CatalogTest {
         check("poster upgraded from small to medium", !t.poster.contains("/poster/small/") && t.poster.startsWith("http"));
         check("movie type kept", t.type.equals("movie") && !t.series());
 
+        check("plain: small letters, no accents", Catalog.plain("Amélie & NAÏVE").equals("amelie & naive") && Catalog.plain("Batman 2").equals("batman 2"));
+        check("searchKey: one space around every word", Catalog.searchKey("Spider-Man: Pokémon!").equals(" spider man pokemon "));
+
         JSONObject meta = new JSONObject(new String(Files.readAllBytes(Paths.get("test/fixtures/series-meta.json")))).getJSONObject("meta");
         Catalog.Title s = Catalog.parse(meta, "series");
         check("series name", s.name.equals("Breaking Bad"));

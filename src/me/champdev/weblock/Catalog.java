@@ -913,7 +913,18 @@ final class Catalog {
 
     /** " spider man no way home ": small letters, no accents, one space around every word. */
     static String searchKey(String s) {
-        return " " + java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim() + " ";
+        return " " + GAPS.matcher(plain(s)).replaceAll(" ").trim() + " ";
+    }
+
+    // Compiled once: a search runs these over thousands of names
+    private static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\p{M}+"), GAPS = java.util.regex.Pattern.compile("[^\\p{L}\\p{N}]+");
+
+    /** Small letters, no accents. */
+    static String plain(String s) {
+        String low = s.toLowerCase(java.util.Locale.ROOT);
+        for (int i = 0; i < low.length(); i++)
+            if (low.charAt(i) > 127) return MARKS.matcher(java.text.Normalizer.normalize(low, java.text.Normalizer.Form.NFD)).replaceAll("");
+        return low;
     }
 
     /** One title of the scraper's files (collections.json, languages/*.json); null without an IMDb id or a name, or when it is not out yet. */

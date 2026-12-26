@@ -2,16 +2,14 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.35.0
+## 2.36.0
 
 ### ✨ New
-- **Many more film series**: nearly 600 on Movies (American Pie, Scary Movie, Wrong Turn, Charlie's Angels, Sex and the City, 300, spoof movies and more, with new Comedy, Romance, Asian, Anime and War & History sections) and 160 on Kids.
-- **Search finds film series**: by their name, or by a film in them ("goblet of fire" finds Harry Potter).
-- **Each title remembers its language**: a language picked in the player is used again when you resume that title and for its next episodes. A pick made in the first seconds used to be lost, and the site's last pick used to win over the title's own.
+- **Film series in the 18+ tab**: a row of its own under Movies, with more than 20 collections, from vintage classics to today's. Search finds them too while 18+ is shown.
+- **More film series on Movies**: a Dark & Twisted section (Sin City, erotic thrillers, femme fatales, Dracula and more). American Pie moved to the 18+ tab.
 
 ### 🔧 Changed
-- **Film series page**: children's series are only on the Kids tab, and rows fill as you scroll to them, so the page is smoother and takes less memory.
-- **The Film series and Studios rows** keep their place while they load, instead of turning up late.
+- **Movies and TV** open on the services at the top, so Studios and Film series are in view instead of scrolled away.
 
 ### 🐛 Fixed
-- **The Kids tab** sometimes opened on the channels instead of New.
+- **Search froze for seconds after Enter**: sites, channels and film series are now looked up in the background, and the remote stays on the card you moved to while more results come in.

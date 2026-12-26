@@ -35,7 +35,7 @@
 
 **Find**
 - Home, Movies, TV, Anime, Kids and Sports tabs: new, popular, top rated and classic titles in your country's languages, streaming services and studios; only titles that are already out
-- **Film series** as one tile each, hundreds of them: Marvel, Harry Potter, American Pie, Scary Movie, Wrong Turn, Dhoom and more, by kind
+- **Film series** as one tile each, hundreds of them: Marvel, Harry Potter, Scary Movie, Wrong Turn, Dhoom and more, by kind
 - **Kids tab**: films rated for all ages, children's shows, film series and your country's live kids channels
 - Language and genre chips that work together, with 27 genres for anime; one search for titles, film series, channels and sites, by typing or by voice
 - Title pages with ratings, cast, age rating, trailer and similar titles; pick the site to watch on, your most used first

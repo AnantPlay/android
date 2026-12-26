@@ -1257,6 +1257,7 @@ public class Home extends Activity {
         LinearLayout row = row();
         for (String[] s : Catalog.services(App.region()))
             row.addView(platformTile(s[1], s[2], v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", s[0]).putExtra("kind", kind))));
+        if (firstCard == null) firstCard = row.getChildAt(0);   // the remote opens here: on New, further down, the studios and film series were scrolled away
     }
 
     /** The Kids tiles: {list, brand} in the brand file. */
@@ -1436,7 +1437,7 @@ public class Home extends Activity {
             cardW = App.tv ? 220 : 156;
             cardH = App.tv ? 92 : 62;
         }
-        firstCard = null;   // the remote opens on the first poster, not on a site or a language chip (focusContent)
+        firstCard = null;   // the remote opens on the services (Movies, TV) or the first poster (Anime), not on a site
         if (category.equals(Cats.ANIME)) {   // the tab's list is Popular; above it New, Top rated and Classics, all of the picked genre
             String of = genres.getOrDefault(tab, "");
             List<String> chips = new ArrayList<>(java.util.Arrays.asList(Catalog.ANIME_GENRES));
@@ -2155,6 +2156,7 @@ public class Home extends Activity {
         }
         firstCard = null;   // the remote opens on the first poster, not on a site
         brandRow(App.t(R.string.home_studios), "", "mature", null);
+        if (type.equals("movie")) brandRow(App.t(R.string.home_film_series), "", "matureseries", null);
         col.addView(heading("Erotic"));
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);

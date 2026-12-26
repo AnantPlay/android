@@ -345,10 +345,11 @@ final class Sites {
     static List<Site> all() {
         boolean adult = Iptv.adultShown();
         List<Site> out = new ArrayList<>();
-        for (List<Site> list : load().values()) for (Site s : list) if ((!s.adult || adult) && !has(out, s.url)) out.add(s);
-        for (List<Site> list : languages().values()) for (Site s : list) if ((!s.adult || adult) && !has(out, s.url)) out.add(s);
-        for (Site s : favorites()) if (!has(out, s.url)) out.add(s);
-        if (adult) for (Site s : adultCustom()) if (!has(out, s.url)) out.add(s);   // your Adult Sites, while 18+ shows
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (List<Site> list : load().values()) for (Site s : list) if ((!s.adult || adult) && seen.add(s.url)) out.add(s);
+        for (List<Site> list : languages().values()) for (Site s : list) if ((!s.adult || adult) && seen.add(s.url)) out.add(s);
+        for (Site s : favorites()) if (seen.add(s.url)) out.add(s);
+        if (adult) for (Site s : adultCustom()) if (seen.add(s.url)) out.add(s);   // your Adult Sites, while 18+ shows
         return out;
     }
 
