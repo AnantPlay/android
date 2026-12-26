@@ -167,7 +167,7 @@ final class Chromecast implements Cast.Tv {
         Context c = App.app;
         App.main.post(() -> {
             try {
-                if (on) c.startForegroundService(new Intent(c, Cast.Keep.class)); else c.stopService(new Intent(c, Cast.Keep.class));
+                if (on) Old.startForeground(c, new Intent(c, Cast.Keep.class)); else c.stopService(new Intent(c, Cast.Keep.class));
             } catch (Exception e) { Log.w(TAG, e); }
         });
         if (wake != null && wake.isHeld()) wake.release();   // a new cast replaces the old one's locks

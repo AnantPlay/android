@@ -105,7 +105,7 @@ final class SubFetch {
         boolean bestFits = false;
         java.util.regex.Pattern ep = episode <= 0 ? null : episodeName(season, episode);
         // Latin-1 names never fail to decode (release names in CP850/CP1252 are common); we only look at the extension
-        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(zip), StandardCharsets.ISO_8859_1)) {
+        try (ZipInputStream z = Old.SDK < 24 ? new ZipInputStream(new ByteArrayInputStream(zip)) : new ZipInputStream(new ByteArrayInputStream(zip), StandardCharsets.ISO_8859_1)) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                 // every entry counts against the cap, wanted or not: a zip bomb hides in the unwanted ones
                 byte[] d = SubOs.read(z, left, "unpacked subtitle");

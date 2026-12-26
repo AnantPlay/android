@@ -71,6 +71,7 @@ final class Warp {
                 if (!dns.isEmpty()) pb.environment().put("WARP_DNS", dns);
                 String route = App.prefs.getString("route", "");   // test build: Opera region instead of WARP
                 if (!route.isEmpty()) pb.environment().put("WARP_OPERA", route);
+                if (Old.SDK < 25) pb.environment().put("SSL_CERT_FILE", Old.rootsFile(App.app).getPath());   // the device's own list is too old for Cloudflare
                 p = pb.start();
                 synchronized (Warp.class) {
                     if (gen != mine) { p.destroy(); return; }
@@ -78,10 +79,11 @@ final class Warp {
                 }
                 BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream()));
                 String line;
-                while ((line = out.readLine()) != null && line.startsWith("LOG ")) log(line.substring(4));
+                while ((line = out.readLine()) != null && (line.startsWith("LOG ") || line.startsWith("WARNING: linker")))   // Android 5's own remarks about the program come first
+                    if (line.startsWith("LOG ")) log(line.substring(4));
                 if (line == null || !line.startsWith("READY ")) {
                     if (line == null) {   // it said nothing: how it ended and which build ran, for a bug report (issue #20)
-                        String code = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) ? String.valueOf(p.exitValue()) : "still running";
+                        String code = Old.SDK < 26 ? "unknown" : p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) ? String.valueOf(p.exitValue()) : "still running";
                         java.io.File f = new java.io.File(bin);
                         log("helper ended without a word: exit " + code + ", " + String.join("/", android.os.Build.SUPPORTED_ABIS)
                             + ", " + f.length() + " bytes" + (f.canExecute() ? "" : ", not executable"));
@@ -129,6 +131,7 @@ final class Warp {
         }
         if (web && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
             ProxyController.getInstance().clearProxyOverride(App.main::post, () -> { });
+        else if (web && Old.SDK < 26) App.main.post(() -> Old.webProxy(App.app, 0));
         set(State.OFF, "");
     }
 
@@ -152,8 +155,10 @@ final class Warp {
         web = true;
         direct = !viaWarp;
         App.main.post(() -> {
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) || state != State.ON) { then.run(); return; }
+            boolean can = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE);
+            if (!can && Old.SDK >= 26 || state != State.ON) { then.run(); return; }
             if (viaWarp) applyProxy(then);
+            else if (!can) { Old.webProxy(App.app, 0); then.run(); }
             else ProxyController.getInstance().clearProxyOverride(App.main::post, then);
         });
     }
@@ -171,6 +176,7 @@ final class Warp {
     static void applyProxy(Runnable done) {
         if (direct) { done.run(); return; }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            if (Old.SDK < 26 && Old.webProxy(App.app, port)) { done.run(); return; }
             synchronized (Warp.class) {
                 gen++;
                 running = false;

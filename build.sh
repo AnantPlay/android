@@ -26,16 +26,23 @@ $BT/aapt2 compile --dir res -o build/res.zip
 # Link once to generate R.java for the compiler, then once per flavor for the real packages
 mkdir -p build/flavor-tv && echo tv > build/flavor-tv/flavor
 $BT/aapt2 link -o build/r.apk -I "$JAR" --manifest AndroidManifest.xml build/res.zip -A assets -A build/flavor-tv --java build \
-  --min-sdk-version 26 --target-sdk-version 34 $VERSION
+  --min-sdk-version 22 --target-sdk-version 34 $VERSION
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -classpath "$LIBS" \
   -d build/classes $(find src build/me -name '*.java')
-$BT/d8 --lib "$JAR" --min-api 26 --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
+# Android 5.1 (Fire OS 5) has no java.util.stream, java.time, CompletableFuture...: Google's backport goes into the APK (libs/desugar)
+DS=libs/desugar
+unzip -p $DS/desugar_jdk_libs_configuration-2.1.5.jar META-INF/desugar/d8/desugar.json > build/desugar.json
+$BT/d8 --lib "$JAR" --min-api 22 --desugared-lib build/desugar.json --output build $(find build/classes -name '*.class') $(ls libs/*.jar)
+mkdir -p build/l8
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.L8 --lib "$JAR" --min-api 22 --desugared-lib build/desugar.json --output build/l8 $DS/desugar_jdk_libs-2.1.5.jar $DS/desugar_jdk_libs_configuration-2.1.5.jar
+i=$(ls build/classes*.dex | wc -l)
+for d in build/l8/classes*.dex; do i=$((i + 1)); mv "$d" build/classes$i.dex; done
 mkdir -p build/lib && cp -R jni/* build/lib/
 
 pack() { # $1 = tv | android, $2 = manifest, $3 = output name
   mkdir -p build/flavor-$1 && echo $1 > build/flavor-$1/flavor
   $BT/aapt2 link -o build/$1.apk -I "$JAR" --manifest "$2" build/res.zip -A assets -A build/flavor-$1 \
-    --min-sdk-version 26 --target-sdk-version 34 $VERSION
+    --min-sdk-version 22 --target-sdk-version 34 $VERSION
   (cd build && zip -q $1.apk classes*.dex && zip -qr $1.apk lib)
   $BT/zipalign -f -p 4 build/$1.apk build/$1-aligned.apk
   $BT/apksigner sign --ks release.jks --ks-pass file:release.pass --v4-signing-enabled false --out "$3" build/$1-aligned.apk

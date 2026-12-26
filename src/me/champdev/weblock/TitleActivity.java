@@ -57,7 +57,7 @@ public class TitleActivity extends Home {
     /** Hold the (invisible) focus on the page while it is rebuilt, so the window's first focus assignment cannot land on the rail's Search button instead of Watch. */
     void parkFocus() {
         col.setFocusable(true);
-        col.setDefaultFocusHighlightEnabled(false);
+        Old.noHighlight(col);
         col.requestFocus();
     }
 

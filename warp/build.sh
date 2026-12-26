@@ -10,5 +10,5 @@ BIN=$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)
 build() { # $1 = ABI folder, $2 = GOARCH, $3 = clang target
   CGO_ENABLED=1 GOOS=android GOARCH=$2 GOARM=7 CC="$BIN/$3-clang" go build -trimpath -buildmode=pie -ldflags '-s -w' -o ../jni/$1/libwarp.so .
 }
-build arm64-v8a arm64 aarch64-linux-android26
-build armeabi-v7a arm armv7a-linux-androideabi26
+build arm64-v8a arm64 aarch64-linux-android22
+build armeabi-v7a arm armv7a-linux-androideabi22

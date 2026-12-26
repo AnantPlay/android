@@ -44,6 +44,7 @@ final class Iptv {
     // Left out of the adult lists: one provider's numbered camera feeds (the same name with a number), music radio and short-film files
     static final java.util.regex.Pattern CAM = java.util.regex.Pattern.compile("(?i)mycamtv\\W*#?\\d+|\\bradio\\b|short film|\\d+ ?kbit");
     // Left out of every list, adult or not: the OLERO channels
+    static final java.util.regex.Pattern LETTER = java.util.regex.Pattern.compile("\\p{L}");
     static final java.util.regex.Pattern OLERO = java.util.regex.Pattern.compile("(?i)\\bolero\\b");
     static final long REFRESH = 12L * 3600 * 1000;
     static final String ADULT_NAME = "Mature", MINE = "My playlists", STREAMS = "My streams";
@@ -449,7 +450,7 @@ final class Iptv {
             if (!part.matches("(?i)index|master|playlist|manifest|stream|live|chunklist.*|\\d+")) pick = part;
         }
         String name = pick.isEmpty() ? host : host + " \u00B7 " + pick;
-        return name.codePoints().anyMatch(Character::isLetter) ? name : "Stream " + name;   // a name needs a letter, an IP address has none
+        return LETTER.matcher(name).find() ? name : "Stream " + name;   // a name needs a letter, an IP address has none
     }
 
     /** Downloads and adds a playlist or a single stream link; null when it worked, else what went wrong. Call off the main thread. */
@@ -512,7 +513,7 @@ final class Iptv {
                 // Adult lists are fetched as-is: leave out video files and per-user account URLs (user/pass/id)
                 boolean skip = adult && (CAM.matcher(c.name).find() || PANEL.matcher(line).find() || VOD.matcher(line).find() || ACCOUNT.matcher(String.valueOf(Uri.parse(line).getPath())).matches());
                 // A name with no letter in it ("", "#", "#00054", "1234") is not a channel anyone can pick
-                boolean named = c.name.codePoints().anyMatch(Character::isLetter) && !OLERO.matcher(c.name).find();
+                boolean named = LETTER.matcher(c.name).find() && !OLERO.matcher(c.name).find();
                 if ((line.startsWith("http") || line.startsWith(Stalker.SCHEME)) && named && !skip) { c.url = clean(line); out.add(c); }
                 c = null;
             }

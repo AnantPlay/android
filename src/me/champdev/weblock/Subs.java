@@ -67,8 +67,9 @@ final class Subs {
         String code = osCode(lang);
         String addon = addonUrl();
         String addonBase = addon.replaceFirst("/manifest\\.json$", "").replaceFirst("/+$", "") + "/subtitles/";
-        java.util.concurrent.CompletableFuture<List<Sub>> custom = addon.isEmpty() ? null   // asked alongside the others
-            : java.util.concurrent.CompletableFuture.supplyAsync(() -> find(addonBase, imdb, season, episode, code));   // not App.io: this runs on it and waits
+        java.util.concurrent.FutureTask<List<Sub>> custom = addon.isEmpty() ? null   // asked alongside the others
+            : new java.util.concurrent.FutureTask<>(() -> find(addonBase, imdb, season, episode, code));
+        if (custom != null) new Thread(custom, "addon-subs").start();   // not App.io: this runs on it and waits
         String subdl = key("subdlKey"), subsource = key("subsourceKey");
         List<java.util.concurrent.Callable<List<SubOs.Result>>> asks = new ArrayList<>();
         asks.add(() -> SubOs.search(HTTP, imdb, season, episode, code));
@@ -109,7 +110,7 @@ final class Subs {
             if (sample != null) { out.addAll(0, sample); asked = true; }
         }
         List<Sub> mine = null;
-        try { if (custom != null) mine = custom.join(); } catch (RuntimeException e) { android.util.Log.w("Subs", "addon: " + e.getMessage()); }
+        try { if (custom != null) mine = custom.get(); } catch (InterruptedException | java.util.concurrent.ExecutionException e) { android.util.Log.w("Subs", "addon: " + e.getMessage()); }
         if (mine != null) { out.addAll(0, mine); asked = true; }   // the addon you set comes first
         return asked ? out : null;
     }

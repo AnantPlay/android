@@ -14,7 +14,6 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -371,13 +370,14 @@ public class SearchActivity extends Home {
         String extra = "search=" + android.net.Uri.encode(q);
         // Movies, series and Kitsu's anime list (only for the Anime label) at the same time
         {
-            CompletableFuture<java.util.Set<String>> anime = CompletableFuture.supplyAsync(() -> Catalog.animeIds(q), lane);
-            CompletableFuture.supplyAsync(() -> Catalog.list("movie", extra), lane)
-                .thenCombine(CompletableFuture.supplyAsync(() -> Catalog.list("series", extra), lane), (movies, series) -> {
+            java.util.concurrent.Future<java.util.Set<String>> anime = lane.submit(() -> Catalog.animeIds(q));
+            java.util.concurrent.Future<List<Catalog.Title>> film = lane.submit(() -> Catalog.list("movie", extra)), show = lane.submit(() -> Catalog.list("series", extra));
+            lane.submit(() -> {   // asked for last: the three it waits for have a thread before it does
+                    List<Catalog.Title> movies = film.get(), series = show.get();
                     List<Catalog.Title> all = new ArrayList<>();
                     if (movies != null) all.addAll(movies.subList(0, Math.min(20, movies.size())));   // 20 a kind at most
                     if (series != null) all.addAll(series.subList(0, Math.min(20, series.size())));
-                    java.util.Set<String> ids = anime.join();
+                    java.util.Set<String> ids = anime.get();
                     for (Catalog.Title t : all) t.anime = ids.contains(t.id);
                     // Cinemeta also returns loose matches (a series named "...Ankara..." for "kantara"): titles with every typed word come first,
                     // then newest to oldest in each group

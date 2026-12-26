@@ -2,7 +2,6 @@ package me.champdev.weblock;
 
 import android.app.Activity;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
@@ -71,7 +70,7 @@ final class Cast {
             info.setServiceType(type);
             info.setPort(PORT);
             try {
-                c.getSystemService(NsdManager.class).registerService(info, NsdManager.PROTOCOL_DNS_SD, new NsdManager.RegistrationListener() {
+                Old.service(c, NsdManager.class).registerService(info, NsdManager.PROTOCOL_DNS_SD, new NsdManager.RegistrationListener() {
                     @Override public void onServiceRegistered(NsdServiceInfo i) { Log.i(TAG, "announced as " + i.getServiceName()); }
                     @Override public void onRegistrationFailed(NsdServiceInfo i, int e) { Log.w(TAG, "announce failed " + e); }
                     @Override public void onServiceUnregistered(NsdServiceInfo i) { }
@@ -80,7 +79,7 @@ final class Cast {
             } catch (Exception e) { Log.w(TAG, e); }
         }
         // A foreground service keeps the process (and so the server) alive after AnantPlay is left; some TVs refuse it, the server runs anyway
-        try { c.startForegroundService(new Intent(c, Keep.class)); } catch (Exception e) { Log.w(TAG, "no foreground service: " + e); }
+        try { Old.startForeground(c, new Intent(c, Keep.class)); } catch (Exception e) { Log.w(TAG, "no foreground service: " + e); }
     }
 
     static String tvName(Context c) {
@@ -89,7 +88,7 @@ final class Cast {
     }
 
     /** True when a cast can open the player while AnantPlay is closed (Android blocks it otherwise). */
-    static boolean canOpen(Context c) { return android.provider.Settings.canDrawOverlays(c); }
+    static boolean canOpen(Context c) { return Old.SDK < 23 || android.provider.Settings.canDrawOverlays(c); }
 
     static void serve() {
         try (ServerSocket server = new ServerSocket(PORT)) {
@@ -141,13 +140,13 @@ final class Cast {
     }
 
     static final java.util.Set<String> accepted = java.util.Collections.synchronizedSet(new java.util.HashSet<>());   // phones (addresses) let in since the app started
-    static java.util.concurrent.CompletableFuture<Integer> asking;   // the question on screen now: 1 play, 2 always, 0 no
+    static com.google.common.util.concurrent.SettableFuture<Integer> asking;   // the question on screen now: 1 play, 2 always, 0 no
 
     /** A phone not let in before: the TV asks (Play, Always allow, Decline), up to 40 s. True when it may play. */
     static boolean allowed(JSONObject m, String from) throws Exception {
         String name = m.optString("from", from);   // phones before 2.25 send no name: their address stands in
         if (accepted.contains(from) || App.prefs.getStringSet("castTrusted", java.util.Collections.emptySet()).contains(name)) { accepted.add(from); return true; }
-        java.util.concurrent.CompletableFuture<Integer> q = new java.util.concurrent.CompletableFuture<>();
+        com.google.common.util.concurrent.SettableFuture<Integer> q = com.google.common.util.concurrent.SettableFuture.create();
         synchronized (Cast.class) {
             if (asking != null && !asking.isDone()) return false;   // one question at a time: a second phone meanwhile is turned away
             asking = q;
@@ -156,7 +155,7 @@ final class Cast {
         App.main.post(() -> App.app.startActivity(new Intent(App.app, Ask.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("name", name).putExtra("title", m.optString("title"))));
         for (int n = 0; n < 30 && Ask.shownAt < asked; n++) Thread.sleep(100);
-        if (Ask.shownAt < asked) { q.complete(0); throw new Blocked(); }   // Android kept the question off the screen (a closed app may not open one)
+        if (Ask.shownAt < asked) { q.set(0); throw new Blocked(); }   // Android kept the question off the screen (a closed app may not open one)
         int a;
         try { a = q.get(40, TimeUnit.SECONDS); } catch (java.util.concurrent.TimeoutException e) { a = 0; }
         finally { Ask.close(); }
@@ -182,13 +181,13 @@ final class Cast {
             super.onCreate(b);
             shown = new java.lang.ref.WeakReference<>(this);
             shownAt = android.os.SystemClock.elapsedRealtime();
-            java.util.concurrent.CompletableFuture<Integer> q = asking;
+            com.google.common.util.concurrent.SettableFuture<Integer> q = asking;
             android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle(App.t(R.string.cast_ask_title, getIntent().getStringExtra("name")))
                 .setMessage(getIntent().getStringExtra("title"))
-                .setPositiveButton(App.t(R.string.cast_ask_play), (x, w) -> q.complete(1))
-                .setNeutralButton(App.t(R.string.cast_ask_always), (x, w) -> q.complete(2))
-                .setNegativeButton(App.t(R.string.cast_ask_decline), (x, w) -> q.complete(0))
-                .setOnDismissListener(x -> { q.complete(0); finish(); }).create();
+                .setPositiveButton(App.t(R.string.cast_ask_play), (x, w) -> q.set(1))
+                .setNeutralButton(App.t(R.string.cast_ask_always), (x, w) -> q.set(2))
+                .setNegativeButton(App.t(R.string.cast_ask_decline), (x, w) -> q.set(0))
+                .setOnDismissListener(x -> { q.set(0); finish(); }).create();
             d.show();
             d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).requestFocus();
         }
@@ -273,8 +272,8 @@ final class Cast {
     public static class Keep extends Service {
         @Override public void onCreate() {
             super.onCreate();
-            getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("cast", App.t(R.string.cast_channel), NotificationManager.IMPORTANCE_MIN));
-            Notification n = new Notification.Builder(this, "cast").setSmallIcon(R.drawable.ic_p_cast).setContentTitle(App.t(App.tv ? R.string.cast_ready : R.string.cast_sending_video)).build();
+            Old.channel(Old.service(this, NotificationManager.class), "cast", App.t(R.string.cast_channel), NotificationManager.IMPORTANCE_MIN);
+            Notification n = Old.notification(this, "cast").setSmallIcon(R.drawable.ic_p_cast).setContentTitle(App.t(App.tv ? R.string.cast_ready : R.string.cast_sending_video)).build();
             try {
                 // The version with a service type only exists from Android 10; before that (Android 8 and 9, many TV boxes and Fire OS 7) it is the plain one
                 if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(1, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
@@ -304,7 +303,7 @@ final class Cast {
         changed = onChange;
         if (!finding.isEmpty()) return;
         searchDlna();
-        NsdManager nsd = c.getSystemService(NsdManager.class);
+        NsdManager nsd = Old.service(c, NsdManager.class);
         for (String type : new String[]{TYPE, OLD_TYPE, CHROMECAST}) {
             Map<String, String> into = type.equals(CHROMECAST) ? chromecasts : tvs;   // a TV on both names is one entry (same name)
             NsdManager.DiscoveryListener l = new NsdManager.DiscoveryListener() {
@@ -343,7 +342,7 @@ final class Cast {
 
     /** Re-scan: forget what was found and look again. */
     static void rescan(Context c) {
-        NsdManager nsd = c.getSystemService(NsdManager.class);
+        NsdManager nsd = Old.service(c, NsdManager.class);
         for (NsdManager.DiscoveryListener l : finding) try { nsd.stopServiceDiscovery(l); } catch (Exception ignored) { }
         finding.clear();
         synchronized (tvs) { tvs.clear(); chromecasts.clear(); renderers.clear(); }

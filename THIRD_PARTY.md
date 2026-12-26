@@ -6,7 +6,9 @@ AnantPlay is MIT licensed (see `LICENSE`). It includes, or downloads at build or
 
 | Component | License | Used for |
 | --- | --- | --- |
-| [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer) 1.11.1 | Apache-2.0 | the native player (`libs/media3-*.jar`) |
+| [AndroidX Media3](https://github.com/androidx/media) (ExoPlayer) 1.11.1 | Apache-2.0 | the native player (`libs/media3-*.jar`; `tools/Api22.java` patched two of them to run on Android 5.1) |
+| [desugar_jdk_libs](https://github.com/google/desugar_jdk_libs) 2.1.5 | GPL-2.0 with Classpath Exception | newer Java classes on old Android (`libs/desugar/`) |
+| [Mozilla's root certificates](https://curl.se/docs/caextract.html), a selection | MPL-2.0 | secure connections on Android 7.0 and older (`assets/roots.pem`) |
 | [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit) 1.12.1 | Apache-2.0 | WebView features (`libs/androidx-webkit-*.jar`) |
 | [Guava](https://github.com/google/guava) (Android flavor) | Apache-2.0 | required by Media3 |
 | [wireguard-go](https://git.zx2c4.com/wireguard-go) | MIT | the in-app WARP tunnel (`warp/`, built into `libwarp.so`) |

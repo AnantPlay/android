@@ -400,7 +400,7 @@ final class Downloads {
                 len = rangeTotal(c);
                 ranges = len > 0;
             } else if (code == 200) {
-                len = c.getContentLengthLong();
+                len = Old.length(c);
             } else {
                 throw new IOException("HTTP " + code);
             }
@@ -782,7 +782,8 @@ final class Downloads {
             long vs = v.getSampleTime(), as = a.getSampleTime();   // a sound can start a little before 0 (AAC's encoder delay): only "no sample" means none
             long base = Math.min(vs, as);   // both start near 0, keeping the gap between them
             out.ch.truncate(0);
-            mux = new MediaMuxer(out.fd(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            mux = Old.SDK >= 26 ? new MediaMuxer(out.fd(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                : new MediaMuxer(it.out, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);   // before Android 10 it is always a plain file
             int vi, ai;
             try {
                 vi = mux.addTrack(v.getTrackFormat(vt));
@@ -798,6 +799,7 @@ final class Downloads {
             long copied = 0;
             long[] prev = {-1, -1};
             int[] still = {0, 0};   // samples in a row with the very same time: a demuxer that lost the stream's timestamps
+            long heard = -200;
             long[] last = {Long.MIN_VALUE, Long.MIN_VALUE}, shift = {0, 0};   // per track: the latest time, and the shift that carries it across a timestamp reset
             while (true) {
                 if (it.stop) throw new Stopped();
@@ -819,7 +821,10 @@ final class Downloads {
                 if (raw != prev[k]) still[k] = 0;
                 prev[k] = raw;
                 last[pic ? 0 : 1] = Math.max(last[pic ? 0 : 1], t);
-                info.set(0, n, Math.max(0, t - base), (e.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                long when = Math.max(0, t - base);
+                // the MP4 writer of Android 5 moves sound by up to 0.1 ms itself, then hangs for good on a sample that comes before that
+                if (Old.SDK < 26 && !pic) when = heard = Math.max(when, heard + 200);
+                info.set(0, n, when, (e.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 mux.writeSampleData(pic ? vi : ai, buf, info);
                 if (it.kind.equals("convert")) {   // the bar of a conversion
                     copied += n;
@@ -1489,7 +1494,7 @@ final class Downloads {
                 int code = c.getResponseCode();
                 if (from >= 0 ? code != 206 : code != 200 && code != 206)   // a server that ignores the range sends the whole file: not read into memory
                     throw new IOException("HTTP " + code + (from >= 0 ? " (the site does not allow ranges)" : ""));
-                long size = from >= 0 ? len : c.getContentLengthLong();   // sized up front: a growing buffer doubles and copies, twice the memory of the piece
+                long size = from >= 0 ? len : Old.length(c);   // sized up front: a growing buffer doubles and copies, twice the memory of the piece
                 ByteArrayOutputStream out = new ByteArrayOutputStream(size > 0 && size < (64 << 20) ? (int) size : 1 << 16);
                 byte[] b = new byte[65536];
                 int n;

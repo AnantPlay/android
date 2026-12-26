@@ -46,9 +46,9 @@ final class Update {
      */
     static void schedule(Context c, boolean boot) {
         try {
-            JobScheduler js = c.getSystemService(JobScheduler.class);
+            JobScheduler js = Old.service(c, JobScheduler.class);
             ComponentName cn = new ComponentName(c, Job.class);
-            if (js.getPendingJob(HOURLY) == null)
+            if (Old.SDK < 24 || js.getPendingJob(HOURLY) == null)
                 js.schedule(new JobInfo.Builder(HOURLY, cn).setPeriodic(EVERY).setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
             if (boot) js.schedule(new JobInfo.Builder(AT_BOOT, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
         } catch (RuntimeException ignored) { }   // a ROM that refuses jobs: the check on Home still runs
@@ -174,7 +174,7 @@ final class Update {
                 session = pi.openSession(id);
                 HttpURLConnection c = Warp.open(url);
                 c.setReadTimeout(60000);
-                long total = c.getContentLengthLong(), done = 0;
+                long total = Old.length(c), done = 0;
                 int shown = -1;
                 try (InputStream in = c.getInputStream(); OutputStream out = session.openWrite("update", 0, total)) {
                     byte[] buf = new byte[65536];

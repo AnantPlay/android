@@ -324,14 +324,14 @@ public class PlayerActivity extends Activity {
                 card.addView(name, new LinearLayout.LayoutParams(w, -2));
                 GradientDrawable ring = Home.rounded(0, dp(10));
                 ring.setStroke(dp(i == current ? 2 : 3), i == current ? Home.ACCENT : Color.WHITE);
-                if (i == current) art.setForeground(ring);
+                if (i == current) Old.foreground(art, ring);
                 card.setFocusable(true);
                 card.setFocusableInTouchMode(App.tv);
-                card.setDefaultFocusHighlightEnabled(false);
+                Old.noHighlight(card);
                 GradientDrawable white = Home.rounded(0, dp(10));
                 white.setStroke(dp(3), Color.WHITE);
                 card.setOnFocusChangeListener((v, has) -> {
-                    art.setForeground(has ? white : at == current ? ring : null);
+                    Old.foreground(art, has ? white : at == current ? ring : null);
                     if (has) hs.smoothScrollTo(Math.max(0, v.getLeft() - hs.getWidth() / 2 + w / 2), 0);
                     if (has && at >= built[0] - 8 && built[0] < n) grow[0].accept(Math.min(n, built[0] + 60));
                 });
@@ -392,7 +392,7 @@ public class PlayerActivity extends Activity {
                 if (sb.charAt(i) == '\n' && sb.charAt(i + 1) != '-' && sb.charAt(i + 1) != '\u2013') sb.setCharAt(i, ' ');
         }
         if (sb.length() != 0) {
-            boolean sinhala = sb.chars().anyMatch(c -> c >= 0x0d80 && c <= 0x0dff);
+            boolean sinhala = java.util.regex.Pattern.compile("[\u0d80-\u0dff]").matcher(sb).find();
             if (sinhala != styledSinhala) styleSubtitle(sinhala);
         }
         subtitle.setText(sb);
@@ -433,7 +433,7 @@ public class PlayerActivity extends Activity {
     void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        root.setDefaultFocusHighlightEnabled(false);   // a remote key would grey out the whole picture
+        Old.noHighlight(root);   // a remote key would grey out the whole picture
         surface = new SurfaceView(this);
         root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         texture = new android.view.TextureView(this);
@@ -650,7 +650,7 @@ public class PlayerActivity extends Activity {
         skipBtn.setPadding(dp(18), dp(9), dp(18), dp(9));
         skipBtn.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_p_next, 0, 0, 0);
         skipBtn.setCompoundDrawablePadding(dp(6));
-        skipBtn.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        if (Old.SDK >= 23) skipBtn.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         GradientDrawable sbg = new GradientDrawable(), sfocus = new GradientDrawable();   // the same faint dark backdrop as the play buttons, with a thin edge
         sbg.setCornerRadius(dp(22));
         sbg.setColor(0x73000000);
@@ -663,7 +663,7 @@ public class PlayerActivity extends Activity {
         sstates.addState(new int[0], sbg);
         skipBtn.setBackground(sstates);
         skipBtn.setFocusable(true);
-        skipBtn.setDefaultFocusHighlightEnabled(false);
+        Old.noHighlight(skipBtn);
         skipBtn.setVisibility(View.GONE);
         skipBtn.setOnClickListener(v -> pressSkip());
         FrameLayout.LayoutParams skp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -924,7 +924,7 @@ public class PlayerActivity extends Activity {
     void show(LinearLayout t, boolean visible, String label) {
         t.setVisibility(visible ? View.VISIBLE : View.GONE);
         t.setContentDescription(label);
-        t.setTooltipText(label);
+        Old.tooltip(t, label);
         if (t == tipFor && tip.getVisibility() == View.VISIBLE) showTip(t);   // the state changed under the remote (subtitles off): the label above follows
     }
 
@@ -961,10 +961,14 @@ public class PlayerActivity extends Activity {
     static int autoMaxHeight(Context c) {
         int screen = 0;
         try {
-            for (android.view.Display.Mode m : c.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getSupportedModes())
+            if (Old.SDK < 23) {
+                android.graphics.Point p = new android.graphics.Point();
+                Old.service(c, android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealSize(p);
+                screen = Math.min(p.x, p.y);
+            } else for (android.view.Display.Mode m : Old.service(c, android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getSupportedModes())
                 screen = Math.max(screen, Math.min(m.getPhysicalWidth(), m.getPhysicalHeight()));
         } catch (RuntimeException ignored) { }
-        android.app.ActivityManager am = c.getSystemService(android.app.ActivityManager.class);
+        android.app.ActivityManager am = Old.service(c, android.app.ActivityManager.class);
         android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
         am.getMemoryInfo(mi);
         long mb = mi.totalMem >> 20;
@@ -1327,7 +1331,8 @@ public class PlayerActivity extends Activity {
 
             // The sound passes through the speech meter (untouched), for subtitle auto-sync
             @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(android.content.Context c, boolean floatOut, boolean params) {
-                return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(c).setEnableFloatOutput(floatOut).setEnableAudioTrackPlaybackParams(params)
+                return (Old.SDK >= 23 ? new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(c) : new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder())   // before Android 6 it cannot ask what a receiver takes: plain sound
+                    .setEnableFloatOutput(floatOut).setEnableAudioTrackPlaybackParams(params)
                     .setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{meter}).build();
             }
         };
@@ -1550,7 +1555,7 @@ public class PlayerActivity extends Activity {
 
     float barX = -1, barY = -1;   // Fill and Stretch: the share of the picture, each side, that is black bars baked into the video (a wide film in a 16:9 frame); -1 = not measured
 
-    static boolean ambient() { return App.prefs.getBoolean("ambient", !App.lowRam()); }
+    static boolean ambient() { return Old.SDK >= 24 && App.prefs.getBoolean("ambient", !App.lowRam()); }
 
     int barFrames;   // frames the bars were measured on: the first few can be a logo on black, which looks like bars
 
@@ -1592,7 +1597,7 @@ public class PlayerActivity extends Activity {
             if (had) fit();
         }
         if (exact >= 0 || exactTries >= 4 && slowReads() || now < exactAt || !onEdge || !tall && bakedX() == 0) return false;
-        if (zoom != 0 || onTexture || inPip || !player.isPlaying() || copying || busy() || controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus()) return false;
+        if (Old.SDK < 24 || zoom != 0 || onTexture || inPip || !player.isPlaying() || copying || busy() || controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus()) return false;
         if (surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return false;
         exactTries++;
         exactAt = now + 10000;   // a TV needs 0.6 s for it on a 4K film: seldom
@@ -1645,7 +1650,7 @@ public class PlayerActivity extends Activity {
                 if (b != null) framesOn.post(() -> bars(b));
                 return;
             }
-            if (surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return;
+            if (Old.SDK < 24 || surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return;   // no copies of the picture before Android 7
             if (frame == null) frame = android.graphics.Bitmap.createBitmap(192, 216, android.graphics.Bitmap.Config.ARGB_8888);   // tall: the usual bars are above and below
             android.view.Surface from = surface.getHolder().getSurface();
             int tall = player.getVideoSize().height;
@@ -2278,7 +2283,7 @@ public class PlayerActivity extends Activity {
             st.addState(new int[]{android.R.attr.state_pressed}, Home.rounded(0x1FFFFFFF, dp(10)));
             row.setBackground(st);
             row.setFocusable(true);
-            row.setDefaultFocusHighlightEnabled(false);
+            Old.noHighlight(row);
             row.setOnClickListener(v -> { d.dismiss(); pick.onClick(d, n); if (App.tv) App.main.postDelayed(this::backToVideo, 150); });
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
             rp.setMargins(dp(8), dp(1), dp(8), dp(1));
@@ -2332,7 +2337,7 @@ public class PlayerActivity extends Activity {
         labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
         acts.add(this::cycleZoom);
         icons.add(R.drawable.ic_p_zoom);
-        if (zoom == 0) {
+        if (zoom == 0 && Old.SDK >= 24) {
             labels.add(App.t(R.string.player_ambient_now, App.t(ambient() ? R.string.player_on : R.string.player_off)));
             acts.add(() -> { App.prefs.edit().putBoolean("ambient", !ambient()).apply(); fit(); startBars(); });
             icons.add(R.drawable.ic_p_sun);
@@ -3026,7 +3031,7 @@ public class PlayerActivity extends Activity {
 
     /** A subtitle file's text: a local one, or the page's, asked for the way the player asks (its headers and the site's cookie). Off the main thread. */
     String subtitleText(Uri uri) throws java.io.IOException {
-        if ("file".equals(uri.getScheme())) return new String(java.nio.file.Files.readAllBytes(new java.io.File(uri.getPath()).toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        if ("file".equals(uri.getScheme())) return new String(com.google.common.io.Files.toByteArray(new java.io.File(uri.getPath())), java.nio.charset.StandardCharsets.UTF_8);
         // the player's own way: WARP for the internet, straight for a local address (WARP can't reach one)
         java.net.HttpURLConnection c = Warp.connect(uri.toString(), Warp.proxyFor(String.valueOf(uri.getHost())), 15000, 30000);
         try {
@@ -3168,7 +3173,7 @@ public class PlayerActivity extends Activity {
                 dir.mkdirs();
                 String ext = MimeTypes.TEXT_VTT.equals(conf.mimeType) ? "vtt" : MimeTypes.APPLICATION_SUBRIP.equals(conf.mimeType) ? "srt" : "ass";
                 java.io.File out = new java.io.File(dir, SubFetch.sha1(conf.uri + "@" + fit.rate) + "." + ext);
-                java.nio.file.Files.write(out.toPath(), SubSync.rescale(text, fit.rate).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                com.google.common.io.Files.write(SubSync.rescale(text, fit.rate).getBytes(java.nio.charset.StandardCharsets.UTF_8), out);
                 runOnUiThread(() -> {
                     if (syncConf != conf || player == null || isFinishing()) return;
                     MediaItem.SubtitleConfiguration copy = conf.buildUpon().setUri(Uri.fromFile(out)).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build();
@@ -3198,7 +3203,7 @@ public class PlayerActivity extends Activity {
     };
 
     boolean canPip() {
-        return !App.tv && player != null && casting == null && !isFinishing()
+        return Old.SDK >= 26 && !App.tv && player != null && casting == null && !isFinishing()
             && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
     }
 

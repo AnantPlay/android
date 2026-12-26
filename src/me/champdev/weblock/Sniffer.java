@@ -170,7 +170,7 @@ final class Sniffer {
             for (Map.Entry<String, String> h : asPage(url, headers).entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
             c.setRequestProperty("Range", "bytes=0-0");
             String range = c.getHeaderField("Content-Range");   // "bytes 0-0/1234567890"
-            long size = range != null && range.contains("/") ? Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()) : c.getContentLengthLong();
+            long size = range != null && range.contains("/") ? Long.parseLong(range.substring(range.lastIndexOf('/') + 1).trim()) : Old.length(c);
             c.disconnect();
             return size > 100_000_000L;
         } catch (Exception e) {

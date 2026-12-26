@@ -446,12 +446,20 @@ public class WebActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             // Redirect ads: leaving the site needs a real click on a link to it; script jumps are blocked
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                String url = r.getUrl().toString(), link = clickedLink();
-                String scheme = String.valueOf(r.getUrl().getScheme()).toLowerCase();
+                return leaves(v, r.getUrl(), !r.isForMainFrame() || r.isRedirect());
+            }
+
+            // Before Android 7 only this one is called, and it does not tell a redirect: a page that has hardly begun to load is one
+            @SuppressWarnings("deprecation")
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return leaves(v, Uri.parse(url), v.getProgress() < 30); }
+
+            boolean leaves(WebView v, Uri to, boolean free) {
+                String url = to.toString(), link = clickedLink();
+                String scheme = String.valueOf(to.getScheme()).toLowerCase();
                 if (scheme.matches("about|data|blob|javascript")) return false;
                 if (scheme.matches("https?")) {
-                    if (!r.isForMainFrame() || r.isRedirect() || sameSite(url, v.getUrl()) || sameSite(url, link)) return false;
-                    toast(App.t(R.string.web_blocked, r.getUrl().getHost()));
+                    if (free || sameSite(url, v.getUrl()) || sameSite(url, link)) return false;
+                    toast(App.t(R.string.web_blocked, to.getHost()));
                 } else if (url.equals(link)) {
                     openExternal(url);
                 } else {
@@ -506,7 +514,17 @@ public class WebActivity extends Activity {
 
             // The page the app is driving did not load (no network, timed out, no route): say so now, not after 40 seconds. An abort is not an error (a redirect).
             @Override public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
-                if (!r.isForMainFrame() || String.valueOf(e.getDescription()).contains("ERR_ABORTED")) return;
+                if (r.isForMainFrame()) failed(String.valueOf(e.getDescription()));
+            }
+
+            // The one Android 5 calls, for the page itself only
+            @SuppressWarnings("deprecation")
+            @Override public void onReceivedError(WebView v, int code, String description, String url) { failed(String.valueOf(description)); }
+
+            @Override public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler h, android.net.http.SslError e) { Old.sslError(h, e); }
+
+            void failed(String why) {
+                if (why.contains("ERR_ABORTED")) return;
                 pageError = true;   // the error page that follows is "finished" too: it is not the page to press play on
                 App.checkConnection();   // the internet itself may be out: then a toast says so
                 if (opening != null && opening.getVisibility() == View.VISIBLE) fail(sorry());
@@ -952,14 +970,14 @@ public class WebActivity extends Activity {
 
     void httpAuth(HttpAuthHandler h, String host, String realm) {
         WebViewDatabase db = WebViewDatabase.getInstance(this);
-        String[] saved = db.getHttpAuthUsernamePassword(host, realm);
+        String[] saved = Old.SDK >= 26 ? db.getHttpAuthUsernamePassword(host, realm) : web.getHttpAuthUsernamePassword(host, realm);
         if (saved != null && h.useHttpAuthUsernamePassword()) { h.proceed(saved[0], saved[1]); return; }
         EditText user = field(this, App.t(R.string.web_username), InputType.TYPE_CLASS_TEXT);
         EditText pass = field(this, App.t(R.string.web_password), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         new AlertDialog.Builder(this).setTitle(App.t(R.string.web_sign_in_to, host)).setView(box(this, user, pass))
             .setPositiveButton(App.t(R.string.web_sign_in), (d, w) -> {
                 String u = user.getText().toString(), p = pass.getText().toString();
-                db.setHttpAuthUsernamePassword(host, realm, u, p);
+                if (Old.SDK >= 26) db.setHttpAuthUsernamePassword(host, realm, u, p); else web.setHttpAuthUsernamePassword(host, realm, u, p);
                 h.proceed(u, p);
             })
             .setNegativeButton(android.R.string.cancel, (d, w) -> h.cancel())
@@ -1422,7 +1440,7 @@ public class WebActivity extends Activity {
     }
 
     boolean granted(String perm) {
-        return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED;
+        return Old.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED;
     }
 
     FrameLayout decor() {

@@ -161,7 +161,7 @@ public class IptvActivity extends Home {
         boolean on = Iptv.isPinned(type, key, category, language);
         pin.setColorFilter(on ? ACCENT : TEXT);
         pin.setContentDescription(App.t(on ? R.string.iptv_unpin : R.string.iptv_pin));
-        if (android.os.Build.VERSION.SDK_INT >= 26) pin.setTooltipText(pin.getContentDescription());
+        Old.tooltip(pin, pin.getContentDescription());
     }
 
     /** The chip rows: the categories and languages in this list, the most common first. */

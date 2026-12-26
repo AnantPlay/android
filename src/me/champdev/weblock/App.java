@@ -58,12 +58,12 @@ public class App extends Application {
         if (!set.isEmpty()) return set.equals("-") ? "" : set;
         String c = "";
         try {
-            android.telephony.TelephonyManager tm = app.getSystemService(android.telephony.TelephonyManager.class);
+            android.telephony.TelephonyManager tm = Old.service(app, android.telephony.TelephonyManager.class);
             if (tm != null) c = tm.getNetworkCountryIso();
             if ((c == null || c.isEmpty()) && tm != null) c = tm.getSimCountryIso();
         } catch (RuntimeException ignored) { }
         try {
-            if (c == null || c.isEmpty()) c = android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().getID());
+            if (c == null || c.isEmpty()) c = Old.SDK < 24 ? "" : android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().getID());
         } catch (RuntimeException ignored) { }   // a zone with no country (UTC)
         if (c == null || c.length() != 2) c = java.util.Locale.getDefault().getCountry();
         return c.toUpperCase(java.util.Locale.ROOT);
@@ -78,7 +78,7 @@ public class App extends Application {
     static synchronized boolean lowRam() {
         if (lowRam == null) {
             String set = prefs.getString("lowram", "");
-            android.app.ActivityManager am = app.getSystemService(android.app.ActivityManager.class);
+            android.app.ActivityManager am = Old.service(app, android.app.ActivityManager.class);
             android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
             am.getMemoryInfo(mi);
             lowRam = set.isEmpty() ? am.isLowRamDevice() || mi.totalMem >> 20 < 1536 || am.getMemoryClass() < 128 : set.equals("1");
@@ -101,7 +101,7 @@ public class App extends Application {
      * The device's own order is LocaleList.getDefault(): the configuration's list already has Android's pick moved to the front.
      */
     static android.content.Context language(android.content.Context base) {
-        if (LANGUAGES.contains(android.os.LocaleList.getDefault().get(0).getLanguage())) return base;
+        if (Old.SDK < 24 || LANGUAGES.contains(android.os.LocaleList.getDefault().get(0).getLanguage())) return base;
         Configuration english = new Configuration(base.getResources().getConfiguration());
         english.setLocale(java.util.Locale.ENGLISH);
         return base.createConfigurationContext(english);
@@ -113,6 +113,7 @@ public class App extends Application {
         super.onCreate();
         app = this;
         prefs = getSharedPreferences("fmhyplay", MODE_PRIVATE);   // the name from before the rename: changing it would wipe everyone's settings
+        Old.roots(this);
         // The 18+ app-open unlock (a 10 second Menu hold, 10 taps on the logo) ends when the app leaves the screen and at every cold start; the permanent one (10 taps
         // on Settings, About, the version line) is the other setting and stays.
         // Main process only: a WebView sandbox process also runs onCreate and must not lock an unlock already given
@@ -131,7 +132,7 @@ public class App extends Application {
         // The TV and Android builds each carry a "flavor" asset; anything else (old builds) guesses from the device
         try (java.io.InputStream in = getAssets().open("flavor")) { byte[] b = new byte[16]; flavor = new String(b, 0, Math.max(0, in.read(b))).trim(); } catch (java.io.IOException ignored) { }
         // Phones and tablets (touchscreen, not in TV mode) are never "tv", whichever APK was installed
-        boolean looksLikeTv = getSystemService(UiModeManager.class).getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION
+        boolean looksLikeTv = Old.service(this, UiModeManager.class).getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION
             || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
         // Mac and Windows (big landscape screen, keyboard and mouse) get the TV layout too
         tv = !flavor.equals("android") && (looksLikeTv || mac);
