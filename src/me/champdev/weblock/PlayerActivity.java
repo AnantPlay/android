@@ -2175,6 +2175,7 @@ public class PlayerActivity extends Activity {
                 Subs.remember(k, null);
                 Subs.rememberTrack(k, picks.get(i) == null ? null : langs.get(i), plain.get(i), nums.get(i));
             }
+            if (type == C.TRACK_TYPE_TEXT) Subs.rememberSeries(showKeys(), picks.get(i) == null ? null : langs.get(i), plain.get(i), false);
             androidx.media3.common.TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type);
             if (picks.get(i) == null) b.setTrackTypeDisabled(type, true); else b.setTrackTypeDisabled(type, false).addOverride(picks.get(i));
             player.setTrackSelectionParameters(b.build());
@@ -2772,6 +2773,7 @@ public class PlayerActivity extends Activity {
         for (Subs.Sub f : files) names.add(f.release + (f.hearingImpaired ? "  \u00B7  CC" : "") + (f.ai ? "  \u00B7  AI" : "") + (f.source.equals("OpenSubtitles") ? "" : "  \u00B7  " + f.source));
         sheet(App.t(R.string.player_pick_release, Subs.language(lang)), names.toArray(new String[0]), (d, j) -> {
                 for (String k : subKeys(false)) { Subs.remember(k, files.get(j)); Subs.rememberTrack(k, null, "", 0); }   // the file replaces a track picked before
+                Subs.rememberSeries(showKeys(), lang, "", true);
                 addSubtitle(files.get(j));
             });
     }
@@ -2790,6 +2792,16 @@ public class PlayerActivity extends Activity {
         if (!title.isEmpty()) keys.add("t:" + title + tail);
         if (older && !hasImdb) keys.add(History.cleanTitle(raw, site).toLowerCase(Locale.ROOT) + tail);   // how earlier versions filed a title without an IMDb id
         return keys;
+    }
+
+    /** The series an episode belongs to, to keep its subtitles from episode to episode: subKeys without the episode; empty for a film. */
+    List<String> showKeys() {
+        List<String> out = new ArrayList<>();
+        int[] pe = pageEpisode();
+        if (pe == null) return out;
+        String tail = ":" + pe[0] + ":" + pe[1];
+        for (String k : subKeys(false)) out.add(k.substring(0, k.length() - tail.length()));
+        return out;
     }
 
     /** The stream's own subtitle track picked for this video before: the same language and name, else the same place in the list; false when none fits. */
@@ -2831,8 +2843,15 @@ public class PlayerActivity extends Activity {
             for (String k : subKeys(false)) Subs.rememberTrack(k, track.optString("lang"), track.optString("label"), track.optInt("index"));
             if (restoreTrack(track)) return;
         }
-        if (!Subs.auto()) { Log.i("SubSync", "autoSubs: auto off"); return; }
-        String lang = Subs.preferred(), want = androidx.media3.common.util.Util.normalizeLanguageCode(lang);
+        // An episode with no pick of its own goes on as the series was last watched: in that language, or with subtitles off
+        JSONObject show = Subs.seriesPick(showKeys());
+        if (show != null && show.optBoolean("off")) return;
+        if (show != null && !show.optBoolean("file") && restoreTrack(show)) return;
+        String shown = show == null ? "" : show.optString("lang").replace("und", "");
+        if (shown.isEmpty() && !Subs.auto()) { Log.i("SubSync", "autoSubs: auto off"); return; }
+        String lang = shown.isEmpty() ? Subs.preferred() : Subs.osCode(shown);
+        if (show != null && show.optBoolean("file")) { findSubs(lang, found -> addSubtitle(found.get(0)), false); return; }
+        String want = androidx.media3.common.util.Util.normalizeLanguageCode(lang);
         for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
             if (g.getType() != C.TRACK_TYPE_TEXT) continue;
             for (int t = 0; t < g.length; t++) {

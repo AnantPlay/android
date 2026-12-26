@@ -235,6 +235,29 @@ final class Subs {
     }
 
     /**
+     * What a series was last watched with, for its other episodes: {"off": true}, or the language and name of the track ("file": false)
+     * or searched file ("file": true) picked. Null when nothing was picked in it. The newest 300 are kept.
+     */
+    static JSONObject seriesPick(List<String> shows) {
+        try {
+            JSONObject all = new JSONObject(App.prefs.getString("subShows", "{}"));
+            for (String k : shows) if (all.has(k)) return all.getJSONObject(k);
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** `lang` null: subtitles were turned off. */
+    static void rememberSeries(List<String> shows, String lang, String label, boolean file) {
+        try {
+            JSONObject all = new JSONObject(App.prefs.getString("subShows", "{}"));
+            JSONObject pick = lang == null ? new JSONObject().put("off", true) : new JSONObject().put("lang", lang).put("label", label).put("file", file);
+            for (String k : shows) { all.remove(k); all.put(k, pick); }
+            while (all.length() > 300) all.remove(all.keys().next());
+            App.prefs.edit().putString("subShows", all.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    /**
      * The timing a video's subtitle was lined up to (auto-sync, or Timing in the panel) and which file it belongs to (its address):
      * when that file comes on again for the video (played again, or a new player after a quality or server change) it is put back
      * as it was, with no new sync. The newest 300 are kept.
