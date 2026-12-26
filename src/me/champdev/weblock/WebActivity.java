@@ -801,9 +801,15 @@ public class WebActivity extends Activity {
         if (on ? hosts.add(pageKey(url)) : hosts.remove(pageKey(url))) App.prefs.edit().putStringSet("pageOnly", hosts).apply();
     }
 
+    static final java.util.regex.Pattern PREVIEW = java.util.regex.Pattern.compile("(?i)^[^?#]*[/_-]preview[_.-][^/?#]*\\.m3u8");   // .../480/index_preview_287.m3u8
+    boolean played;   // the player was opened from this page
+
     void playNative() {
         Sniffer.Hit h = sniffer.lastSeen();   // also the stream held back by a switch that did not happen
         if (h == null) { toast(App.t(R.string.web_no_video)); return; }
+        // a sample of the film (its host has the rest behind a payment): as good as none, on to a site with all of it. Not for a server picked by hand
+        if (!played && PREVIEW.matcher(h.url).find() && hasNextSite()) { nextSite(); return; }
+        played = true;
         android.util.Log.i("open", "handoff servers=" + servers.size() + " audios=" + audios.size() + " " + h.url);
         handedOver = true;
         sniffer.handedOff(h);
