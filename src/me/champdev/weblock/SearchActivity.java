@@ -290,7 +290,7 @@ public class SearchActivity extends Home {
         }
 
         List<History.Entry> seen = new ArrayList<>();
-        for (History.Entry e : History.list()) if (matches(e.title + " " + e.site + " " + e.episode, words)) seen.add(e);
+        for (History.Entry e : History.list()) if ((!e.mature || Iptv.adultShown()) && matches(e.title + " " + e.site + " " + e.episode, words)) seen.add(e);
 
         String q = query.trim();
         boolean here = hits != null && hits.q.equals(q) && hits.adult == Iptv.adultShown();

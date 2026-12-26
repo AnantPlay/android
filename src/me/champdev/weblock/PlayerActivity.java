@@ -3427,7 +3427,7 @@ public class PlayerActivity extends Activity {
             // The page's own capture may not have made its entry yet (the player opened first): make it, or there is nowhere to keep the place
             if (in.getStringExtra("siteUrl") != null && in.getStringExtra("pageUrl") != null)
                 History.record(in.getStringExtra("site"), in.getStringExtra("siteUrl"), in.getStringExtra("pageUrl"), in.getStringExtra("pageTitle"), in.getStringExtra("image"),
-                    in.getStringExtra("imdb"), in.getBooleanExtra("series", false) ? "series" : "movie", in.getStringExtra("tmdb"), in.getBooleanExtra("anime", false));
+                    in.getStringExtra("imdb"), in.getBooleanExtra("series", false) ? "series" : "movie", in.getStringExtra("tmdb"), in.getBooleanExtra("anime", false), in.getBooleanExtra("mature", false));
             History.savePosition(in.getStringExtra("site"), in.getStringExtra("pageTitle"), in.getStringExtra("pageUrl"), pos, dur);
         }
     }

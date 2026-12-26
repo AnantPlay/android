@@ -36,6 +36,7 @@ final class History {
         boolean done;           // that episode was watched to the credits (pos is 0 then, as it is for one just started)
         String id = "", type = "", tmdb = "";   // the catalog's title, when it was played from there: the card opens its title page
         boolean anime;
+        boolean mature;   // opened from the 18+ tab, on whatever site: it is in that tab's Continue watching, never on Home
         String audio = "", audioLang = "";   // the language picked for it last ("Hindi", "Dub") and its code when it is a track of the stream ("hi")
     }
 
@@ -72,6 +73,7 @@ final class History {
                 e.type = o.optString("type");
                 e.tmdb = o.optString("tmdb");
                 e.anime = o.optBoolean("anime");
+                e.mature = o.optBoolean("mature");
                 e.audio = o.optString("audio");
                 e.audioLang = o.optString("audioLang");
                 out.add(e);
@@ -87,7 +89,7 @@ final class History {
                 a.put(new JSONObject().put("site", e.site).put("siteUrl", e.siteUrl).put("title", e.title).put("url", e.url)
                     .put("image", e.image).put("episode", e.episode).put("time", e.time)
                     .put("pos", e.pos).put("dur", e.dur).put("posEp", e.posEpisode).put("posAt", e.posAt).put("done", e.done)
-                    .put("id", e.id).put("type", e.type).put("tmdb", e.tmdb).put("anime", e.anime)
+                    .put("id", e.id).put("type", e.type).put("tmdb", e.tmdb).put("anime", e.anime).put("mature", e.mature)
                     .put("audio", e.audio).put("audioLang", e.audioLang));
         } catch (JSONException ignored) { }
         App.prefs.edit().putString("history", a.toString()).apply();
@@ -119,11 +121,11 @@ final class History {
      * added) moves that entry here.
      */
     static void record(String site, String siteUrl, String url, String rawTitle, String image) {
-        record(site, siteUrl, url, rawTitle, image, null, null, null, false);
+        record(site, siteUrl, url, rawTitle, image, null, null, null, false, false);
     }
 
     /** `id`, `type`, `tmdb`, `anime`: the catalog's title it was played from (null when not), kept so the card opens that title's page. */
-    static void record(String site, String siteUrl, String url, String rawTitle, String image, String id, String type, String tmdb, boolean anime) {
+    static void record(String site, String siteUrl, String url, String rawTitle, String image, String id, String type, String tmdb, boolean anime, boolean mature) {
         if (!isContent(url) || rawTitle == null || Sites.live(siteUrl)) return;   // a match or a channel is live: nothing to continue
         String title = titleOf(rawTitle, site);
         String episode = episode(url, rawTitle);
@@ -154,6 +156,7 @@ final class History {
             e.tmdb = tmdb == null || tmdb.equals("null") ? "" : tmdb;
             e.anime = anime;
         }
+        e.mature = mature;
         e.time = System.currentTimeMillis();
         list.add(0, e);
         save(list);
