@@ -125,12 +125,12 @@ final class SubSync {
     private static final class Row {
         static final int RANGE = RANGE_MS / BIN_MS;
         final double[] score = new double[2 * RANGE + 1];
+        final int[] counts = new int[2 * RANGE + 1];   // measured bins under the lines at each place
         final double mean, sd, sharp, ratio;   // sharp: how far the best place stands above them all, in standard deviations (a wrong file or noise: about 4); ratio: against the next best one
         final int top, count;                  // count: measured bins under the lines at the best place
 
         Row(Sound s, List<long[]> cues, double rate) {
             List<int[]> on = spans(cues, rate, s.first - RANGE, s.last + RANGE);
-            int[] counts = new int[score.length];
             int t = 0;
             double all = 0, all2 = 0, second = 0;
             for (int i = 0; i < score.length; i++) {
@@ -141,7 +141,7 @@ final class SubSync {
                     z += s.zs[b] - s.zs[a];
                     c += s.cs[b] - s.cs[a];
                 }
-                score[i] = c > 0 ? z / Math.sqrt(c) : 0;
+                score[i] = c >= 150 ? z / Math.sqrt(c) : 0;   // 15 s of lines at least: one line on one loud word is no place
                 counts[i] = c;
                 if (score[i] > score[t]) t = i;
                 all += score[i];
@@ -157,6 +157,12 @@ final class SubSync {
         }
 
         long offsetMs() { return (long) (top - RANGE) * BIN_MS; }
+
+        /** Whether enough lines sit on measured sound at this place to say anything about it. */
+        boolean judged(long offsetMs) {
+            int i = (int) (offsetMs / BIN_MS) + RANGE;
+            return i >= 0 && i < counts.length && counts[i] >= 150;
+        }
 
         /** How far a place (within 1 s) stands above them all. */
         double sharpAt(long offsetMs) {
@@ -227,7 +233,7 @@ final class SubSync {
             double now = r.sharpAt(held.offsetMs);
             why = String.format(java.util.Locale.ROOT, "at %+.1fs %.1f, best %+.1fs sharp %.1f ratio %.2f", held.offsetMs / 1000.0, now, to / 1000.0, r.sharp, r.ratio);
             boolean clear = r.count >= 150 && r.sharp >= MOVE_SHARP && r.ratio >= MOVE_RATIO;
-            if (off < 400 || !clear || off > 2000 && now > DEAD && r.sharp - now < 3) { seen = null; return null; }
+            if (off < 400 || !clear || off > 2000 && (!r.judged(held.offsetMs) || now > DEAD && r.sharp - now < 3)) { seen = null; return null; }
             if (seen == null || Math.abs(seen.offsetMs - to) > 500) { seen = new Fit(to, held.rate, r.sharp, r.ratio); seenAt = at; return null; }
             if (Math.abs(at - seenAt) < 600) return null;
             seen = null;
