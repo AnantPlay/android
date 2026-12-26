@@ -694,7 +694,7 @@ public class WebActivity extends Activity {
         web.evaluateJavascript("postMessage({fp:'servers',gen:" + scanGen + "},'*')", null);
     }
 
-    // Hand the stream over, but let the server scan finish first (it needs the page awake; the player pauses it), at most 3 s (a Servers menu takes a second to open)
+    // Hand the stream over, but let the server scan finish first (it needs the page awake; the player pauses it), at most 6 s (a Servers menu takes a second to open, a slow TV several: 3 s came up without its servers)
     void onStream() {
         if (!resumed || isFinishing() || handedOver) return;
         Sniffer.Hit hit = sniffer.best();
@@ -704,7 +704,7 @@ public class WebActivity extends Activity {
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         warm(sniffer, web);
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
-        if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 3000); }
+        if (scanDone) playNative(); else { handoffWaiting = true; App.main.postDelayed(waitedHandoff, 6000); }
     }
 
     // (not Handler.hasCallbacks: it needs Android 10 and the app runs on 8 and 9)
