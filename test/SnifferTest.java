@@ -166,6 +166,25 @@ public class SnifferTest {
         Handler.drain();
         check("pieces: one seen before its master makes way for it", late.s.best().url, M);
 
+        // The advert's playlists come after the film's: the film stays the one to hand over
+        String AD = "https://ads.example/v/_TPL_.mp4", AD480 = "https://ads.example/v/480.mp4.m3u8";
+        String adList = "#EXTM3U\n#EXTINF:5.000,\n1.ts\n#EXTINF:10.000,\n2.ts\n#EXTINF:10.000,\n3.ts\n#EXTINF:5.000,\n4.ts\n#EXT-X-ENDLIST\n";
+        check("a finished 30 s playlist is a clip", Sniffer.clip(adList), true);
+        check("a live one is not", Sniffer.clip(adList.replace("#EXT-X-ENDLIST\n", "")), false);
+        check("a film is not", Sniffer.clip(adList.replace("10.000", "1800.000")), false);
+        Rig ad = new Rig();
+        ad.s.page(SITE1);
+        ad.s.learn(M, M, pieces, null);
+        ad.s.learn(AD, AD, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n480.mp4.m3u8\n", null);
+        ad.s.learn(AD480, AD480, adList, null);
+        ad.s.manifest(AD, false, null);
+        Handler.drain();
+        check("advert: alone, it is only offered", ad.s.onlyClip() + " " + ad.s.best().url, "true " + AD);
+        ad.s.request(M, null);
+        ad.s.manifest(AD480, false, null);
+        Handler.drain();
+        check("advert: the film wins, whichever came last", ad.s.onlyClip() + " " + ad.s.best().url, "false " + M);
+
         java.util.Map<String, String> from = java.util.Collections.singletonMap("Referer", "https://site.example/watch");
         check("headers: a stream elsewhere", Sniffer.asPage("https://cdn.a/x.m3u8", from).get("Sec-Fetch-Site"), "cross-site");
         check("headers: on the site's own subdomain", Sniffer.asPage("https://cdn.site.example/x.m3u8", from).get("Sec-Fetch-Site"), "same-site");

@@ -210,6 +210,33 @@ final class Sniffer {
         return n >= 3 && pieces.size() == 1;
     }
 
+    /** A finished playlist of a minute or less: the advert before the film (an unfinished or cut-off one, live or long, never is). */
+    static boolean clip(String playlist) {
+        if (!playlist.contains("#EXT-X-ENDLIST")) return false;
+        double s = 0;
+        java.util.regex.Matcher m = LENGTH.matcher(playlist);
+        while (m.find()) s += Double.parseDouble(m.group(1));
+        return s > 0 && s <= 60;
+    }
+
+    private static final java.util.regex.Pattern LENGTH = java.util.regex.Pattern.compile("#EXTINF:([0-9]+(?:\\.[0-9]+)?)");
+    private final java.util.Set<String> clips = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());   // their addresses
+
+    /** This stream, or one of the sizes its master playlist lists, is such a clip. */
+    private boolean isClip(Hit h) {
+        for (String c : clips) {
+            Part p = parts.get(c);
+            if (c.equals(h.url) || p != null && p.whole.url.equals(h.url)) return true;
+        }
+        return false;
+    }
+
+    /** Nothing but an advert so far: it is not handed over by itself, the film comes next. */
+    boolean onlyClip() {
+        Hit h = best();
+        return h != null && isClip(h);
+    }
+
     private final Map<String, Boolean> decoys = new java.util.concurrent.ConcurrentHashMap<>();   // playlists read once each (live ones are asked for again every few seconds)
 
     // ---- a stream in pieces: one playlist per sound track and per picture size, listed in a master playlist ----
@@ -233,7 +260,7 @@ final class Sniffer {
      * new piece; handed over as it is, that played sound over a black picture, or a picture without sound.
      */
     void learn(String url, String base, String playlist, Map<String, String> headers) {
-        if (!playlist.contains("#EXT-X-STREAM-INF")) return;
+        if (!playlist.contains("#EXT-X-STREAM-INF")) { if (clip(playlist)) clips.add(url); return; }
         if (parts.size() > 1000) { parts.clear(); wholes.clear(); }
         Hit whole = new Hit(url, false, headers);
         whole.master = true;
@@ -350,17 +377,18 @@ final class Sniffer {
         if (h != null) offer(h, false);
     }
 
-    /** HLS before DASH; among HLS the newest master playlist, else the first one asked for. */
+    /** HLS before DASH; among HLS the newest master playlist, else the first one asked for. An advert only when there is nothing else. */
     Hit best() {
-        Hit first = null, master = null, dash = null;
+        Hit first = null, master = null, dash = null, clip = null;
         Hit[] all = manifests.toArray(new Hit[0]);   // a copy: the WebView's threads add to the list meanwhile
         for (int i = since < all.length ? since : 0; i < all.length; i++) {
             Hit h = all[i];
+            if (isClip(h)) { clip = h; continue; }
             if (h.dash) { if (dash == null) dash = h; continue; }
             if (first == null) first = h;
             if (h.master) master = h;
         }
-        return master != null ? master : first != null ? first : dash;
+        return master != null ? master : first != null ? first : dash != null ? dash : clip;
     }
 
     List<String> subtitles() {

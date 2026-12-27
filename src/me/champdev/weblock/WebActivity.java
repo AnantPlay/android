@@ -701,6 +701,7 @@ public class WebActivity extends Activity {
         if (!drives()) { hideOpening(); return; }   // the site's own player keeps it, and no AnantPlayer button
         if (!handsOver() || ownPlayer) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }   // manual (or a site that plays its own best, X): it keeps playing there; the button moves it over
         if (hit != null && pageOnly(hit.url) || String.valueOf(web.getUrl()).equals(backAt)) { hideOpening(); web.evaluateJavascript(CHIP, null); return; }
+        if (sniffer.onlyClip()) { web.evaluateJavascript(CHIP, null); return; }   // the advert before the film: the film is handed over when it comes
         if (holdForEpisode) return;   // picking the episode on the page: its stream comes next
         warm(sniffer, web);
         step("done", App.t(R.string.web_step_done), sorry());   // the stream is found: the player is next
@@ -711,7 +712,7 @@ public class WebActivity extends Activity {
     volatile boolean handoffWaiting;
     String backAt;   // the page Back from the player came to: a stream it starts after that waits for the AnantPlayer button
     int scanGen, listsGen;   // the newest scan asked for, and the scan the Servers / Quality lists come from
-    final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null) playNative(); else if (resumed) wake(); };
+    final Runnable waitedHandoff = () -> { handoffWaiting = false; if (resumed && !isFinishing() && !holdForEpisode && sniffer.best() != null && !sniffer.onlyClip()) playNative(); else if (resumed) wake(); };
 
     // ---- Light pages (Settings, Sites): the heavy things a site loads that nobody watches ----
 
