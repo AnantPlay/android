@@ -2,14 +2,20 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.36.0
+## 2.37.0
 
 ### ✨ New
-- **Film series in the 18+ tab**: a row of its own under Movies, with more than 20 collections, from vintage classics to today's. Search finds them too while 18+ is shown.
-- **More film series on Movies**: a Dark & Twisted section (Sin City, erotic thrillers, femme fatales, Dracula and more). American Pie moved to the 18+ tab.
+- **Works on older TVs**: Android 5.1 and Fire OS 5 can now install AnantPlay, with the same two APKs (#57).
+- **Next site by itself**: when a site has no stream, only a preview, or a video that never starts, the next one is tried. A button in the player does it too (#61).
+- **MUBI** among the platforms on Movies (#62).
+- **The player shows more**: when the film ends, in 12-hour time, and which site and server it plays from.
 
 ### 🔧 Changed
-- **Movies and TV** open on the services at the top, so Studios and Film series are in view instead of scrolled away.
+- **Films start sooner**: the site loads while you read the title page, and the start of the film is fetched ahead.
+- **Subtitles stay on in a series**: the track you pick, or Off, is kept for the next episodes.
+- **Subtitle sync is steadier**: it moves the lines only when a new place clearly fits the last minutes better.
 
 ### 🐛 Fixed
-- **Search froze for seconds after Enter**: sites, channels and film series are now looked up in the background, and the remote stays on the card you moved to while more results come in.
+- **An advert no longer takes the film's place**: on some sites the player got the advert, failed and closed.
+- **18+ stays in its tab**: what you play from there no longer shows in Continue watching on Home, and the tab appears at once when you turn it on.
+- **Anime with one long run** opens on its episode page again instead of the site's search.
