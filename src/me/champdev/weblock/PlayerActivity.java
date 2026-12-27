@@ -563,7 +563,9 @@ public class PlayerActivity extends Activity {
             v.setGravity(Gravity.END);
             v.setMaxWidth(dp(280));
             v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            aside.addView(v, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams as = new LinearLayout.LayoutParams(-2, -2);   // its own width: a line as wide as the box is not measured again when its text grows, and "9:59 PM" to "10:00 PM" ended in "..."
+            as.gravity = Gravity.END;
+            aside.addView(v, as);
         }
         top.addView(aside, new LinearLayout.LayoutParams(-2, -2));
         if (!App.tv || App.mac) {   // a TV has More, Home; a PC's mouse needs the button

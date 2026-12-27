@@ -15,9 +15,9 @@ public class PlatformTest {
         for (String[] s : Catalog.services("in")) in.append(s[0]).append(' ');
         for (String[] s : Catalog.services("US")) us.append(s[0]).append(' ');
         for (String[] s : Catalog.services("")) none.append(s[0]).append(' ');
-        check("India adds its own services", in.toString().trim(), "nfx amp jhs hbm atp zee pmp cru");
-        check("the US adds its own", us.toString().trim(), "nfx amp dnp hbm atp hlu pcp pmp cru");
-        check("no country: the ones that are everywhere", none.toString().trim(), "nfx amp dnp hbm atp pmp cru");
+        check("India adds its own services", in.toString().trim(), "nfx amp jhs hbm atp zee pmp cru mbi");
+        check("the US adds its own", us.toString().trim(), "nfx amp dnp hbm atp hlu pcp pmp cru mbi");
+        check("no country: the ones that are everywhere", none.toString().trim(), "nfx amp dnp hbm atp pmp cru mbi");
         check("address", Catalog.platformPath("series", "dnp"), Catalog.PLATFORMS + "/ZG5wOjpVUzowOjA6MDo%3D/catalog/series/dnp.json");
 
         String json = "{\"platforms\":{\"dnp\":{\"brands\":["

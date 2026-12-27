@@ -726,11 +726,13 @@ final class Catalog {
     static final String PLATFORM = "platform:";   // as a list's genre: "platform:dnp"
     /** {id, name, color, countries it is shown in ("" = everywhere)}, in the order of the tiles. */
     // India: Disney+ and Hotstar are one service, so one tile there (it carries Disney+'s brands)
+    static final String FILMS_ONLY = "mbi";   // MUBI: its list has no shows
     static final String[][] SERVICES = {
         {"nfx", "Netflix", "#E50914", ""}, {"amp", "Prime Video", "#1A98FF", ""}, {"dnp", "Disney+", "#4E8DFF", "!IN"},
         {"jhs", "Hotstar+", "#E6399B", "IN"}, {"hbm", "HBO Max", "#9B6BFF", ""}, {"atp", "Apple TV+", "#FFFFFF", ""},
         {"zee", "Zee5", "#B36BFF", "IN"}, {"hlu", "Hulu", "#1CE783", "US"}, {"pcp", "Peacock", "#FFD21F", "US"},
-        {"pmp", "Paramount+", "#3D8BFF", ""}, {"cru", "Crunchyroll", "#F47521", ""}};
+        {"pmp", "Paramount+", "#3D8BFF", ""}, {"cru", "Crunchyroll", "#F47521", ""},
+        {FILMS_ONLY, "MUBI", "#6F9BFF", ""}};
 
     /** The services to offer in a country ("" = no country set: the ones that are everywhere). A service's "IN" = only there, "!IN" = not there. */
     static List<String[]> services(String region) {

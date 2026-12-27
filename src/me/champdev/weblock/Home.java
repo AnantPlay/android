@@ -1245,7 +1245,7 @@ public class Home extends Activity {
     void platformRow(String kind) {
         col.addView(heading(App.t(R.string.home_platforms)));
         LinearLayout row = row();
-        for (String[] s : Catalog.services(App.region()))
+        for (String[] s : Catalog.services(App.region())) if (!s[0].equals(Catalog.FILMS_ONLY) || !kind.equals("series"))
             row.addView(platformTile(s[1], s[2], v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", s[0]).putExtra("kind", kind))));
         if (firstCard == null) firstCard = row.getChildAt(0);   // the remote opens here: on New, further down, the studios and film series were scrolled away
     }

@@ -61,7 +61,7 @@ public class PlatformActivity extends Home {
         });
 
         boolean pressed = focusKind;
-        kindChips(col, new String[][]{{"movie", App.t(R.string.home_tab_movies)}, {"series", App.t(R.string.title_show)}}, this::build);
+        if (!id.equals(Catalog.FILMS_ONLY)) kindChips(col, new String[][]{{"movie", App.t(R.string.home_tab_movies)}, {"series", App.t(R.string.title_show)}}, this::build);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         col.addView(holder);
