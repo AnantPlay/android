@@ -65,6 +65,15 @@ public class Glow extends View {
         return new LinearGradient(x0, y0, x1, y1, new int[]{0, 0x73000000}, null, Shader.TileMode.CLAMP);
     }
 
+    /** How far off the middle once the size went from `was` to `is`, so that the point under the fingers (`mid`, from the screen's middle) stays there. */
+    static float pan(float pan, float mid, float was, float is) { return mid + (pan - mid) * is / was; }
+
+    /** No further than the picture's edge at the screen's edge; in the middle while it fits. */
+    static float within(float pan, float picture, float screen) {
+        float most = Math.max(0, (picture - screen) / 2);
+        return Math.max(-most, Math.min(most, pan));
+    }
+
     /** Is there anything to light? */
     boolean gap() {
         return picture.width() > 0 && (picture.left > 2 || picture.top > 2 || picture.right < getWidth() - 2 || picture.bottom < getHeight() - 2);

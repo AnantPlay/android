@@ -776,6 +776,88 @@ public class PlayerActivity extends Activity {
         return am.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
     }
 
+    // ---- two fingers: the picture larger, smaller and moved about; the ambient light follows it ----
+
+    static final float PINCH_MIN = 0.5f, PINCH_MAX = 3;
+    float pinch = 1, panX, panY;   // on top of Fit; the pan is from the middle, in pixels
+    boolean pinching;              // from the second finger until the last one is up
+    float midX, midY, spread;      // the middle of the fingers and how far they are from it, last seen
+    android.animation.ValueAnimator settle;
+
+    void pinchStart(View v, MotionEvent ev) {
+        pinching = true;
+        App.main.removeCallbacks(tapShows);
+        if (settle != null) settle.cancel();
+        if (holding != 0) holdEnd();
+        swipeKind = -1;
+        gesture.setVisibility(View.GONE);
+        MotionEvent c = MotionEvent.obtain(ev);   // neither a tap nor a hold any more
+        c.setAction(MotionEvent.ACTION_CANCEL);
+        taps.onTouchEvent(c);
+        v.onTouchEvent(c);
+        c.recycle();
+        if (zoom != 0) {   // from Crop: on from the size it has
+            if (zoom == 1 && videoRatio > 0) {
+                float w = v.getWidth(), h = v.getHeight(), r = videoRatio;
+                pinch = Math.min(PINCH_MAX, Math.max(w / (r * (1 - 2 * Math.max(0, barX))), h / (1 - 2 * Math.max(0, barY))) / Math.min(h, w / r));
+            }
+            zoom = 0;
+            fit();
+        }
+    }
+
+    /** Not Android's ScaleGestureDetector: that one stops when the fingers are less than 27 mm apart. */
+    boolean pinch(View v, MotionEvent ev) {
+        int a = ev.getActionMasked();
+        if (a == MotionEvent.ACTION_POINTER_DOWN && !pinching) pinchStart(v, ev);
+        if (!pinching) return false;
+        int n = ev.getPointerCount(), gone = a == MotionEvent.ACTION_POINTER_UP ? ev.getActionIndex() : -1, on = gone < 0 ? n : n - 1;
+        float x = 0, y = 0, far = 0;
+        for (int i = 0; i < n; i++) if (i != gone) {
+            x += ev.getX(i) / on;
+            y += ev.getY(i) / on;
+        }
+        for (int i = 0; i < n; i++) if (i != gone) far += (float) Math.hypot(ev.getX(i) - x, ev.getY(i) - y) / on;
+        if (a == MotionEvent.ACTION_MOVE) {
+            float was = pinch, halfW = v.getWidth() / 2f, halfH = v.getHeight() / 2f;
+            if (on > 1 && spread > dp(8)) pinch = Math.max(PINCH_MIN, Math.min(PINCH_MAX, was * far / spread));
+            panX = Glow.pan(panX, midX - halfW, was, pinch) + x - midX;   // the fingers carry the picture along, whether they spread or not
+            panY = Glow.pan(panY, midY - halfH, was, pinch) + y - midY;
+            fit();
+            String size = zoomName();
+            if (!size.contentEquals(notice.getText())) notice.setText(size);   // a new text is a layout of the whole screen
+            notice.setVisibility(View.VISIBLE);
+            App.main.removeCallbacks(hideNotice);
+        }
+        midX = x;
+        midY = y;
+        spread = far;
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            pinching = false;
+            swipeKind = 0;
+            if (pinch != 1 && Math.abs(pinch - 1) < 0.07f) {   // about there: Fit exactly
+                float from = pinch, px = panX, py = panY;
+                settle = android.animation.ValueAnimator.ofFloat(1, 0).setDuration(150);
+                settle.addUpdateListener(t -> {
+                    float left = (float) t.getAnimatedValue();
+                    pinch = 1 + (from - 1) * left;
+                    panX = px * left;
+                    panY = py * left;
+                    fit();
+                    notice.setText(zoomName());
+                });
+                settle.start();
+            }
+            refreshChips();
+            App.main.removeCallbacks(hideNotice);
+            App.main.postDelayed(hideNotice, 800);
+        }
+        return true;
+    }
+
+    /** "Fit", "Crop", "Stretch", or how large two fingers made it: "140%". */
+    String zoomName() { return pinch == 1 ? App.t(ZOOMS[zoom]) : Math.round(pinch * 100) + "%"; }
+
     private android.view.GestureDetector taps;
 
     int holding;          // 1 = 2x forward, -1 = 2x back, 0 = not held
@@ -838,6 +920,7 @@ public class PlayerActivity extends Activity {
             }
         });
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) doubleTapped = false;
+        if (pinch(v, ev)) return true;
         taps.onTouchEvent(ev);
         if (holding != 0) {
             if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) holdEnd();
@@ -1556,17 +1639,25 @@ public class PlayerActivity extends Activity {
             vh = Math.round(w / r);
             if (vh > h) { vh = h; vw = Math.round(h * r); }
         }
-        lightUp(w, h, vw, vh);
-        if (vw > w || vh > h) {
+        float k = zoom == 0 && !inPip ? pinch : 1;
+        panX = Glow.within(panX, vw * k, w);
+        panY = Glow.within(panY, vh * k, h);
+        lightUp(w, h, vw * k, vh * k, k == 1 ? 0 : panX, k == 1 ? 0 : panY);
+        if (vw > w || vh > h || k != 1 && (Old.SDK < 24 || App.tv)) {   // a SurfaceView follows its view's scale from Android 7
             // A SurfaceView bigger than the screen is squeezed back into it by some TVs (on a TCL, Crop looked just like Stretch): what reaches
             // past the edges is drawn on a TextureView, which is cut at the screen like any view, scaled about its middle
             useTexture(true);
             android.graphics.Matrix m = new android.graphics.Matrix();
-            m.setScale(vw / (float) w, vh / (float) h, w / 2f, h / 2f);
+            m.setScale(vw * k / w, vh * k / h, w / 2f, h / 2f);
+            if (k != 1) m.postTranslate(panX, panY);
             texture.setTransform(m);
             return;
         }
         useTexture(false);   // Fit, and Stretch of a video without bars: the SurfaceView (the cheapest way to show video), never bigger than the screen
+        surface.setScaleX(k);   // not its size: that would be a layout for every step of the fingers
+        surface.setScaleY(k);
+        surface.setTranslationX(k == 1 ? 0 : panX);
+        surface.setTranslationY(k == 1 ? 0 : panY);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surface.getLayoutParams();
         if (lp.width == vw && lp.height == vh) return;
         surface.setLayoutParams(new FrameLayout.LayoutParams(vw, vh, Gravity.CENTER));
@@ -1586,8 +1677,8 @@ public class PlayerActivity extends Activity {
 
     int barFrames;   // frames the bars were measured on: the first few can be a logo on black, which looks like bars
 
-    /** Puts the ambient light around the picture (`vw` x `vh` in the middle of `w` x `h`), and over the black bars that are part of the video. */
-    void lightUp(int w, int h, int vw, int vh) {
+    /** Puts the ambient light around the picture (`vw` x `vh`, `dx` and `dy` off the middle of `w` x `h`), and over the black bars that are part of the video. */
+    void lightUp(int w, int h, float vw, float vh, float dx, float dy) {
         boolean on = zoom == 0 && ambient() && !inPip;
         glow.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) return;
@@ -1597,7 +1688,7 @@ public class PlayerActivity extends Activity {
         if (bx + (w - vw) / 2f > 2) bx += bakedX() == 0 ? 4 : feed == null && (exact < 0 || exactTall) ? 6 : 0;
         if (by + (h - vh) / 2f > 2) by += bakedY() == 0 ? 4 : feed == null && (exact < 0 || !exactTall) ? 6 : 0;
         glow.soft(exact >= 0 ? 1 : 2);
-        glow.place((w - vw) / 2f + bx, (h - vh) / 2f + by, (w + vw) / 2f - bx, (h + vh) / 2f - by);
+        glow.place((w - vw) / 2f + bx + dx, (h - vh) / 2f + by + dy, (w + vw) / 2f - bx + dx, (h + vh) / 2f - by + dy);
         if (!looping && glow.gap()) startBars();   // the picture no longer fills the screen (a phone turned upright)
     }
 
@@ -1821,6 +1912,8 @@ public class PlayerActivity extends Activity {
 
     void cycleZoom() {
         zoom = (zoom + 1) % ZOOMS.length;
+        if (settle != null) settle.cancel();
+        pinch = 1;
         startBars();
         fit();
         say(App.t(R.string.player_zoom_say, App.t(ZOOMS[zoom])));
@@ -2376,7 +2469,7 @@ public class PlayerActivity extends Activity {
             acts.add(this::moreShelf);
             icons.add(R.drawable.ic_sparkle);
         }
-        labels.add(App.t(R.string.player_zoom_now, App.t(ZOOMS[zoom])));
+        labels.add(App.t(R.string.player_zoom_now, zoomName()));
         acts.add(this::cycleZoom);
         icons.add(R.drawable.ic_p_zoom);
         if (zoom == 0 && Old.SDK >= 24) {

@@ -21,6 +21,11 @@ public class GlowTest {
         check(mix[0] == 0xFF112233 && mix[1] == 0xFF445566 && mix[2] == 0x112233 && mix[3] == 0x445566, "above the picture: solid on top, clear below");
         Glow.seam(two, 2, 3, mix);
         check(mix[0] == 0x112233 && mix[1] == 0xFF112233 && mix[2] == 0x445566 && mix[3] == 0xFF445566, "right of it: clear on the left, solid on the right");
+        // Two fingers: the point under them, 100 px right of the middle, stays there from 1x to 2x (and back)
+        float at = Glow.pan(0, 100, 1, 2);
+        check(at == -100 && Glow.pan(at, 100, 2, 1) == 0, "the point under the fingers stays");
+        check(Glow.within(-900, 2000, 1000) == -500 && Glow.within(900, 2000, 1000) == 500 && Glow.within(300, 2000, 1000) == 300, "never past the picture's edge");
+        check(Glow.within(300, 800, 1000) == 0, "in the middle while it fits");
         System.out.println("all passed");
     }
 
