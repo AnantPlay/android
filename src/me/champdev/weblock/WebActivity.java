@@ -1492,7 +1492,11 @@ public class WebActivity extends Activity {
         b.setOnClickListener(v -> { if (adultSite) Home.goMature(this); else Home.goHome(this); });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
         lp.setMargins(0, Home.dp(this, 10) + (urlBar == null ? 0 : urlBar.getLayoutParams().height), Home.dp(this, 16), 0);
-        root.addView(b, lp);
+        // Drawn over the backdrop but added before it: the Windows runtime takes a full-size view with another one after it for a
+        // dialog's shade, and left the page showing where the backdrop should be
+        b.setTranslationZ(1);
+        b.setOutlineProvider(null);   // no shadow
+        root.addView(b, root.indexOfChild(opening), lp);
     }
 
     // An open pop-up on the page gets closed first (the page script knows); otherwise Back leaves as usual.
