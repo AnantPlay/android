@@ -1610,6 +1610,9 @@ public class PlayerActivity extends Activity {
     int exactTries, exactOf;   // exactOf: the height of the quality it was seen in, the others can have other bars
     long exactAt;
 
+    /** Whether the picture can be copied off the screen: from Android 7. The Mac runtime never has one to give, and the Windows one crashed when asked. */
+    static final boolean COPIES = Old.SDK >= 24 && !App.mac;
+
     /** One look at the picture itself, every line of it, once the bars are known: the light then ends where the picture starts. True when it looked. */
     boolean exact() {
         boolean tall = bakedY() > 0;
@@ -1624,7 +1627,7 @@ public class PlayerActivity extends Activity {
             if (had) fit();
         }
         if (exact >= 0 || exactTries >= 4 && slowReads() || now < exactAt || !onEdge || !tall && bakedX() == 0) return false;
-        if (Old.SDK < 24 || zoom != 0 || onTexture || inPip || !player.isPlaying() || copying || busy() || controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus()) return false;
+        if (!COPIES || zoom != 0 || onTexture || inPip || !player.isPlaying() || copying || busy() || controls.getVisibility() == View.VISIBLE || panel != null || !hasWindowFocus()) return false;
         if (surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return false;
         exactTries++;
         exactAt = now + 10000;   // a TV needs 0.6 s for it on a 4K film: seldom
@@ -1677,7 +1680,7 @@ public class PlayerActivity extends Activity {
                 if (b != null) framesOn.post(() -> bars(b));
                 return;
             }
-            if (Old.SDK < 24 || surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return;   // no copies of the picture before Android 7
+            if (!COPIES || surface.getWidth() == 0 || !surface.getHolder().getSurface().isValid()) return;
             if (frame == null) frame = android.graphics.Bitmap.createBitmap(192, 216, android.graphics.Bitmap.Config.ARGB_8888);   // tall: the usual bars are above and below
             android.view.Surface from = surface.getHolder().getSurface();
             int tall = player.getVideoSize().height;
