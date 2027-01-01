@@ -1,5 +1,5 @@
 // JSON=~/.gradle/caches/modules-2/files-2.1/org.json/json/20240303/*/json-20240303.jar
-// javac -nowarn -implicit:none -cp "$JSON:$SDK/platforms/android-34/android.jar:$(ls libs/*.jar | tr '\n' ':')" -sourcepath src:build -d /tmp/sources src/me/champdev/weblock/Sources.java src/me/champdev/weblock/Sites.java src/me/champdev/weblock/Cats.java test/SourcesTest.java && java -cp "/tmp/sources:$JSON:$SDK/platforms/android-34/android.jar" me.champdev.weblock.SourcesTest
+// javac -nowarn -implicit:none -cp "$JSON:$SDK/platforms/android-34/android.jar:$(ls libs/*.jar | tr '\n' ':')" -sourcepath src:build -d /tmp/sources src/me/champdev/weblock/Sources.java src/me/champdev/weblock/Sites.java src/me/champdev/weblock/Cats.java test/SourcesTest.java && javac -d /tmp/sources test/stubs/android/net/Uri.java && java -cp "/tmp/sources:$JSON:$SDK/platforms/android-34/android.jar" me.champdev.weblock.SourcesTest
 package me.champdev.weblock;
 
 import java.util.ArrayList;
@@ -11,6 +11,24 @@ public class SourcesTest {
     static int fails;
     static void check(String name, Object got, Object want) {
         if (!String.valueOf(got).equals(String.valueOf(want))) { fails++; System.out.println("FAIL " + name + ": got " + got + " want " + want); }
+    }
+
+    /** Hosts in, hosts out; "host=mirror" gives a listed site a mirror. */
+    static String merged(String favs, String row) {
+        StringBuilder out = new StringBuilder();
+        for (Sites.Site s : Sites.merged(sites(favs), sites(row))) out.append(Sites.hostOf(s.url)).append(' ');
+        return out.toString().trim();
+    }
+
+    static List<Sites.Site> sites(String hosts) {
+        List<Sites.Site> out = new ArrayList<>();
+        for (String h : hosts.isEmpty() ? new String[0] : hosts.split(" ")) {
+            Sites.Site s = new Sites.Site();
+            s.url = "https://" + h.split("=")[0] + "/";
+            if (h.contains("=")) s.mirrors.add("https://" + h.split("=")[1] + "/");
+            out.add(s);
+        }
+        return out;
     }
 
     public static void main(String[] a) {
@@ -48,6 +66,16 @@ public class SourcesTest {
         check("site fields", movies.get(0).tags + " | " + movies.get(0).mirrors + " | " + movies.get(0).group + " " + movies.get(0).pick, "4K · Dual Audio | [https://a2.example] | Multi true");
         check("live row by key", rows.get(Cats.LIVE).size(), 1);
         check("languages", langs.get("Spanish").get(0).name, "Es");
+
+        // Favourites and the list together: each site once (a favourite that moved was listed, and tried, twice)
+        check("nothing starred", merged("", "a.to b.to"), "a.to b.to");
+        check("starred, same address", merged("b.to", "a.to b.to"), "b.to a.to");
+        check("starred, then it moved: the list's address, in the favourite's place", merged("movy.sx", "a.to movy.sc"), "movy.sc a.to");
+        check("starred at a mirror: that address", merged("snug.one", "a.to bingr.st=snug.one"), "snug.one a.to");
+        check("starred at a mirror and at its own address", merged("snug.one bingr.st", "a.to bingr.st=snug.one"), "snug.one a.to");
+        check("starred at two old addresses", merged("movy.sx movy.cc", "a.to movy.sc"), "movy.sc a.to");
+        check("your own site stays", merged("mine.tv", "a.to"), "mine.tv a.to");
+        check("two sites of one name in the list stay two", merged("moon.com", "moon.site moon.com"), "moon.com moon.site");
 
         // Added sources follow their index: dropped ones go, a new 18+ list joins the 18+ ones already added
         String idx = "https://e.example/index.json";

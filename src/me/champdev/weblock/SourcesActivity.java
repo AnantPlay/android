@@ -165,9 +165,15 @@ public class SourcesActivity extends Home {
             Warp.whenSettled(() -> App.io.execute(() -> {
                 boolean ok = Sources.fetchIndex(url);
                 if (!ok) Sources.indexFile(url).delete();
+                boolean had = Iptv.mine().contains(url), list = !ok && (had || Iptv.addPlaylist(url, "") == null);   // an M3U playlist, not an index: it goes where playlists go
                 runOnUiThread(() -> {
-                    if (!dialog.isShowing()) { if (ok) Sources.indexFile(url).delete(); return; }   // cancelled while it was checked: nothing is kept
+                    if (!dialog.isShowing()) {   // cancelled while it was checked: nothing is kept
+                        if (ok) Sources.indexFile(url).delete();
+                        if (list && !had) Iptv.removePlaylist(url);
+                        return;
+                    }
                     save.setEnabled(true);
+                    if (list) { dialog.dismiss(); toast(App.t(had ? R.string.iptv_already_added : R.string.home_added_iptv)); return; }
                     if (!ok) { in.setError(App.t(R.string.sources_not_index)); return; }
                     Sources.addIndex(url);
                     dialog.dismiss();

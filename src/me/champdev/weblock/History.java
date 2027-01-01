@@ -249,6 +249,12 @@ final class History {
         return null;
     }
 
+    /** {season, number} of what episode() wrote (season 1 when it has none); null when it is no episode. */
+    static int[] seasonEpisode(String text) {
+        Matcher m = SEASON_EP.matcher(text == null ? "" : text);
+        return m.find() ? new int[]{m.group(1) == null ? 1 : Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))} : null;
+    }
+
     static final Pattern SEASON_EP = Pattern.compile("(?:S(\\d+)\\s*)?E(\\d+)");   // "S2 E4" or "E7", as episode() writes it
 
     static boolean isTmdb(String url) {

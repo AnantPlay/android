@@ -73,6 +73,20 @@ final class Pointer {
         if (dot.getAlpha() < 1f) { dot.animate().cancel(); dot.setAlpha(1f); }
     }
 
+    /** A real mouse moved to x,y: the cursor hides, and the remote's next press brings it back there. */
+    void mouse(float x, float y) {
+        dot.x = x;
+        dot.y = y;
+        dot.invalidate();
+        hide();
+    }
+
+    /** Out of sight until the next press that is for the page. */
+    void hide() {
+        dot.animate().cancel();
+        dot.setAlpha(0f);
+    }
+
     static final int[] SIZES = {75, 100, 125, 150, 200};
 
     /** Cursor size in percent (Settings, Cursor size). */

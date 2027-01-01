@@ -146,6 +146,7 @@ public class WebActivity extends Activity {
     TextView openingText;
     GifView openingGif;        // the cats (Settings, Loading screen), null for the spinner
     boolean pageError;         // the page just loaded was an error page
+    View nextBtn;              // its Next site button (null: no other site); selected = the remote is on it
     boolean okOnScreen;        // an OK press began while the backdrop was up: its release takes the backdrop down
     boolean dismissed;         // you looked at the page (or it gave up, or the player took over): the backdrop stays down until the app starts something new
     Runnable openingGiveUp = () -> { };   // never null: Handler.removeCallbacks(null) would drop every message without a callback
@@ -409,13 +410,14 @@ public class WebActivity extends Activity {
             TextView next = new TextView(this);
             next.setTextColor(Home.TEXT);
             next.setTextSize(App.tv ? 16 : 15);
-            next.setText(App.t(App.tv && !App.mac ? R.string.web_next_site_tv : R.string.web_next_site));
-            android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
-            pill.setColor(Home.CARD);
-            pill.setCornerRadius(Home.dp(this, 22));
+            next.setText(App.t(R.string.web_next_site));
+            android.graphics.drawable.StateListDrawable pill = new android.graphics.drawable.StateListDrawable();
+            pill.addState(new int[]{android.R.attr.state_selected}, Home.rounded(Home.ACCENT, Home.dp(this, 22)));
+            pill.addState(new int[0], Home.rounded(Home.CARD, Home.dp(this, 22)));
             next.setBackground(pill);
             next.setPadding(Home.dp(this, 20), Home.dp(this, 10), Home.dp(this, 20), Home.dp(this, 10));
             next.setOnClickListener(v -> nextSite());
+            nextBtn = next;
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
             nl.topMargin = Home.dp(this, 20);
             wait.addView(next, nl);
@@ -446,6 +448,7 @@ public class WebActivity extends Activity {
                 return true;
             }
         });
+        if (pointer != null && opening.getVisibility() == View.VISIBLE) pointer.hide();   // the loading screen has a button, not a page to point at
         if (pointer != null && pointer.on && !App.prefs.getBoolean("pointerHint", false)) {
             App.prefs.edit().putBoolean("pointerHint", true).apply();
             Toast.makeText(this, App.t(R.string.web_cursor_hint), Toast.LENGTH_LONG).show();
@@ -1274,16 +1277,16 @@ public class WebActivity extends Activity {
             // Back, not a server or episode asked for: the page's player wakes and often loads another stream (its fallback), which
             // must not open the player again. The next page, or the AnantPlayer button, hands over as before
             backAt = res != PlayerActivity.RESULT_FAILED && pendingServer == null && pendingEpisode == null ? String.valueOf(web.getUrl()) : null;
-            if (pendingEpisode == null && pendingServer == null) {   // another server or language: the same episode
-                getIntent().removeExtra("season");
-                getIntent().removeExtra("episode");
-            }
             // the stream never started (refused, too many asking, no video): on to a site where it plays. One whose address only ran out
             // is asked of this page again, below
             if (pendingNextSite || res == PlayerActivity.RESULT_FAILED && data != null && data.getBooleanExtra("never", false) && !data.getBooleanExtra("expired", false) && hasNextSite()) {
                 pendingNextSite = false;
                 nextSite();
                 return;
+            }
+            if (pendingEpisode == null && pendingServer == null) {   // another server or language: the same episode
+                getIntent().removeExtra("season");   // after nextSite, which opens this very episode on the other site
+                getIntent().removeExtra("episode");
             }
             if (drives()) web.evaluateJavascript(CHIP, null);   // not after "Use the site's player" turned it off
             if (res == PlayerActivity.RESULT_FAILED || res == PlayerActivity.RESULT_SITE) {
@@ -1319,21 +1322,28 @@ public class WebActivity extends Activity {
         finishFile(out);
     }
 
+    // A real mouse on a TV has Android's own arrow: ours goes away until the remote is used again
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (pointer != null && e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) pointer.mouse(e.getX(), e.getY());
+        return super.dispatchGenericMotionEvent(e);
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (Home.holdBack(this, e)) return true;
         int k = e.getKeyCode();
         // OK on the remote while the "Opening" screen is up shows the page (and is not pressed on the page behind it). Only a press that
         // started on the screen counts: the release of the OK that pressed Next episode in the player arrives here after the player
         // closed, and must not take the screen down the moment it goes up
-        if (k == KeyEvent.KEYCODE_DPAD_RIGHT && opening != null && opening.getVisibility() == View.VISIBLE && hasNextSite()) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) nextSite();
+        // An arrow only moves onto its Next site button (Up: off it again) and OK presses it: one key pressed by mistake must not leave the site
+        if (k >= KeyEvent.KEYCODE_DPAD_UP && k <= KeyEvent.KEYCODE_DPAD_RIGHT && nextBtn != null && opening.getVisibility() == View.VISIBLE) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) nextBtn.setSelected(k != KeyEvent.KEYCODE_DPAD_UP);
             return true;
         }
         if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
             boolean up = e.getAction() == KeyEvent.ACTION_UP;
             if (opening != null && opening.getVisibility() == View.VISIBLE) {
                 if (!up && e.getRepeatCount() == 0) okOnScreen = true;
-                if (up && okOnScreen) hideOpening();
+                if (up && okOnScreen) { if (nextBtn != null && nextBtn.isSelected() && hasNextSite()) nextSite(); else hideOpening(); }
                 if (up) okOnScreen = false;
                 return true;
             }
@@ -1420,6 +1430,7 @@ public class WebActivity extends Activity {
         if (openingGif != null && !gif.equals(openingGif.want)) openingGif.play(gif);
         openingText.setText(text);
         opening.setVisibility(View.VISIBLE);
+        if (pointer != null) pointer.hide();
         App.main.removeCallbacks(openingGiveUp);
         openingGiveUp = () -> fail(giveUp);
         App.main.postDelayed(openingGiveUp, hasNextSite() ? 30000 : 40000);
@@ -1461,7 +1472,11 @@ public class WebActivity extends Activity {
         android.util.Log.i("open", "next site " + n[1]);
         Intent in = new Intent(getIntent()).putExtra("site", n[0]).putExtra("siteUrl", n[1]).putExtra("url", n[2])
             .putExtra("nextSites", java.util.Arrays.copyOfRange(n, 3, n.length)).putExtra("siteN", getIntent().getIntExtra("siteN", 1) + 1);
-        in.putExtra("play", getIntent().getIntExtra("episode", 0) == 0);
+        if (show != null && show.series() && in.getIntExtra("episode", 0) == 0) {   // an episode picked on the page itself: the one its address or title says
+            int[] at = History.seasonEpisode(History.episode(String.valueOf(web.getUrl()), String.valueOf(web.getTitle())));
+            if (at != null) in.putExtra("season", at[0]).putExtra("episode", at[1]);
+        }
+        in.putExtra("play", in.getIntExtra("episode", 0) == 0);
         in.removeExtra("q");
         in.removeExtra("fromStart");
         finish();
@@ -1474,6 +1489,8 @@ public class WebActivity extends Activity {
         if (resumed) wake();   // you want to see the page (not when the player has just covered it)
         dismissed = true;
         if (opening != null) opening.setVisibility(View.GONE);
+        if (nextBtn != null) nextBtn.setSelected(false);
+        if (pointer != null) pointer.woke();
         App.main.removeCallbacks(openingGiveUp);
     }
 

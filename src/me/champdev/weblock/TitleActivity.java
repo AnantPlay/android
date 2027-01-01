@@ -515,8 +515,8 @@ public class TitleActivity extends Home {
         java.util.Map<String, List<Sites.Site>> out = new java.util.LinkedHashMap<>();
         String[] kinds = kinds();
         java.util.Set<String> favs = new java.util.HashSet<>();   // read once: isFavorite parses the saved list on every call
-        for (Sites.Site f : Sites.favorites()) favs.add(f.url);
-        for (Sites.Site s : sites) if (favs.contains(s.url) || support(s.url, kinds) > 0) out.computeIfAbsent("", k -> new ArrayList<>()).add(s);
+        for (Sites.Site f : Sites.favorites()) favs.add(f.key());   // by name: one that moved is listed at its new address
+        for (Sites.Site s : sites) if (favs.contains(s.key()) || support(s.url, kinds) > 0) out.computeIfAbsent("", k -> new ArrayList<>()).add(s);
         List<Sites.Site> row = Sites.load().get(t.anime ? Cats.ANIME : t.series() ? Cats.TV : Cats.MOVIES);
         for (Sites.Site s : row == null || row.isEmpty() ? sites : row) if (!s.group.isEmpty()) out.putIfAbsent(s.group, new ArrayList<>());
         java.util.Set<Sites.Site> best = new java.util.HashSet<>(out.getOrDefault("", new ArrayList<>()));
@@ -628,9 +628,7 @@ public class TitleActivity extends Home {
             for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -(Sites.plays(s) * 100 + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
             row.sort(java.util.Comparator.comparingInt(rank::get));
         }
-        List<Sites.Site> out = new ArrayList<>();
-        out.addAll(Sites.favorites());
-        if (row != null) for (Sites.Site s : row) if (!Sites.has(out, s.url)) out.add(s);
+        List<Sites.Site> out = Sites.merged(Sites.favorites(), row == null ? new ArrayList<>() : row);
         // the order you set (hold a site, Move) wins; a site it does not know yet goes after those it does
         List<String> mine = savedOrder();
         if (!mine.isEmpty()) {
@@ -836,7 +834,7 @@ public class TitleActivity extends Home {
         if (isFinishing() || isDestroyed() || t.tmdb.isEmpty() && !t.anime) return;
         Sites.Site s = left != null ? resumeSite(left) : chosen();
         if (left == null && s == null) return;
-        android.content.Intent in = s != null ? watchIntent(s, null) : leftIntent(left);
+        android.content.Intent in = s != null ? watchIntent(s, left == null ? waiting() : null) : leftIntent(left);
         String siteUrl = in.getStringExtra("siteUrl"), url = in.getStringExtra("url");
         int season = Math.max(1, in.getIntExtra("season", 0)), episode = in.getIntExtra("episode", 0);
         String key = Ahead.key(siteUrl, url, t.id, season, episode);
@@ -864,14 +862,24 @@ public class TitleActivity extends Home {
         super.onStop();
     }
 
+    Catalog.Episode asked;   // the episode pressed last, and when: until something of this title plays, another site opens it too
+    long askedAt;
+
+    /** The pressed episode that has not played yet; null when there is none (Watch then goes by Continue watching). */
+    Catalog.Episode waiting() {
+        History.Entry h = asked == null ? null : History.of(t.id, t.name);
+        return h != null && h.time > askedAt ? null : asked;
+    }
+
     void watch(Catalog.Episode e) {
+        if (e != null) { asked = e; askedAt = System.currentTimeMillis(); }
         Sites.Site s = chosen();
         if (s == null) {
             if (Sources.added(Sources.SITES).isEmpty()) openSources();
             toast(App.t(Sources.added(Sources.SITES).isEmpty() ? R.string.sources_none : R.string.title_no_site_toast));
             return;
         }
-        startActivity(withNext(watchIntent(s, e)));
+        startActivity(withNext(watchIntent(s, e != null ? e : waiting())));
     }
 
     static final int NEXT_SITES = 12;
@@ -880,9 +888,10 @@ public class TitleActivity extends Home {
     android.content.Intent withNext(android.content.Intent in) {
         String own = Sites.name(Sites.hostOf(in.getStringExtra("siteUrl"))), kind = kinds()[0];
         List<String> out = new ArrayList<>();
+        java.util.Set<String> tried = new java.util.HashSet<>(java.util.Collections.singleton(own));   // each site once, whatever its address
         for (Sites.Site s : options()) {
             if (out.size() >= NEXT_SITES * 3) break;
-            if (s.key().equals(own) || !Sites.hasLink(s.url, kind) || Sites.cloudflare(s.url)) continue;
+            if (!Sites.hasLink(s.url, kind) || Sites.cloudflare(s.url) || !tried.add(s.key())) continue;
             String link = Sites.deeplink(s.url, t);
             out.add(s.name);
             out.add(s.url);

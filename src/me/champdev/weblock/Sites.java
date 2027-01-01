@@ -358,6 +358,29 @@ final class Sites {
         return false;
     }
 
+    /**
+     * Your favourites, then the list's other sites, each site once. A favourite the list has at another address by now is shown at the
+     * list's one (it moved); one that is a mirror of the list's stays as you saved it.
+     */
+    static List<Site> merged(List<Site> favs, List<Site> row) {
+        List<Site> out = new ArrayList<>(), rest = new ArrayList<>(row);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Site f : favs) {
+            Site l = null;   // the list's entry for it: by address, as one of its mirrors, by name
+            for (Site s : rest) if (s.url.equals(f.url)) l = s;
+            boolean exact = l != null;
+            for (Site s : rest) if (l == null && s.mirrors.contains(f.url)) l = s;
+            for (Site s : rest) if (l == null && s.key().equals(f.key())) l = s;
+            if (seen.contains(f.key()) && !exact) continue;   // the same site starred twice
+            seen.add(f.key());
+            if (l != null) seen.add(l.key());
+            rest.remove(l);
+            out.add(l == null || exact || l.mirrors.contains(f.url) ? f : l);
+        }
+        out.addAll(rest);
+        return out;
+    }
+
     static String readAll(InputStream in) throws IOException {
         try (InputStream src = in) {   // closed also when the read fails half way
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
@@ -440,7 +463,7 @@ final class Sites {
     }
 
     static boolean isFavorite(String url) {
-        for (Site s : favorites()) if (s.url.equals(url)) return true;
+        for (Site s : favorites()) if (same(s.url, url)) return true;   // also once it moved: its card is the list's new address (merged)
         return false;
     }
 
@@ -450,7 +473,7 @@ final class Sites {
             JSONArray a = new JSONArray(App.prefs.getString("favs", "[]")), kept = new JSONArray();
             boolean removed = false;
             for (int i = 0; i < a.length(); i++) {
-                if (a.getJSONObject(i).getString("url").equals(site.url)) removed = true;
+                if (same(a.getJSONObject(i).getString("url"), site.url)) removed = true;
                 else kept.put(a.get(i));
             }
             if (!removed) {   // newest first in Favorites, next to the + button

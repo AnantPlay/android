@@ -29,6 +29,10 @@ public class HistoryTest {
         check("S1:E2 left out of the name", History.titleOf("Game of Thrones S1:E2", "Cinejoy"), "Game of Thrones");
         check("S1:E2 read", History.episode("https://x.com/w", "Game of Thrones S1:E2"), "S1 E2");
         check("S01E05 still read", History.episode("https://x.com/w", "Show S01E05"), "S1 E5");
+        // moving to the next site from an episode picked on the page: the episode goes along (it used to open S1 E1)
+        check("episode off the page", java.util.Arrays.toString(History.seasonEpisode(History.episode("https://x.com/watch?s=3&e=4", "Show"))), "[3, 4]");
+        check("no season on the page", java.util.Arrays.toString(History.seasonEpisode("E7")), "[1, 7]");
+        check("no episode on the page", History.seasonEpisode(History.episode("https://x.com/movie/123", "A Movie")), null);
         // Watch on a series: where it was left, the next episode after a finished one, else nothing (the caller starts the first)
         java.util.List<int[]> eps = new java.util.ArrayList<>();
         for (int sn = 1; sn <= 2; sn++) for (int n = 1; n <= 3; n++) eps.add(new int[]{sn, n});
