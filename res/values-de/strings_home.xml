@@ -265,4 +265,21 @@
     <string name="aio_default">Eingebaut</string>
     <string name="home_min_left">noch %1$d Min.</string>
     <string name="home_hour_min_left">noch %1$d Std. %2$d Min.</string>
+    <string name="arrange_section">Startseite und Menü</string>
+    <string name="arrange_start">App öffnen mit</string>
+    <string name="arrange_start_help">Der Tab, den du zuerst siehst. Zurück führt auch hierher.</string>
+    <string name="arrange_rows">Reihen der Startseite</string>
+    <string name="arrange_rows_help">Wähle, welche Reihen die Startseite zeigt und in welcher Reihenfolge.</string>
+    <string name="arrange_menu">Menü</string>
+    <string name="arrange_menu_help">Wähle, welche Tabs das Menü zeigt und in welcher Reihenfolge.</string>
+    <string name="arrange_hero">Großes Bild oben</string>
+    <string name="arrange_all">Alle sichtbar</string>
+    <string name="arrange_hidden">%1$d ausgeblendet</string>
+    <string name="arrange_on">Sichtbar</string>
+    <string name="arrange_off">Ausgeblendet</string>
+    <string name="arrange_up">%1$s nach oben</string>
+    <string name="arrange_down">%1$s nach unten</string>
+    <string name="mdb_help">Dein eigener kostenloser API-Schlüssel (mdblist.com, Preferences, API Access) zeigt IMDb- und Rotten-Tomatoes-Wertungen auf den Postern. Leer: aus.</string>
+    <string name="mdb_bad_key">MDBList kennt diesen Schlüssel nicht</string>
+    <string name="mdb_no_answer">MDBList hat nicht geantwortet. Versuche es gleich noch einmal</string>
 </resources>

@@ -99,6 +99,11 @@ public class SourcesTest {
         Sources.follow(plain, now, idx, new ArrayList<>());
         check("follow: no 18+ added, none joins", plain.size(), 1);
 
+        String day = "{\"at\": 1000, \"sites\": {\"a\": {\"movie\": 0}}}";
+        check("site check: read", Sites.checked(day, 2000).length(), 1);
+        check("site check: over a week old", Sites.checked(day, 1000 + 7 * 86400).length(), 0);
+        check("site check: no file", Sites.checked("", 2000).length(), 0);
+
         System.out.println(fails == 0 ? "all source expectations pass" : fails + " FAILED");
         System.exit(fails == 0 ? 0 : 1);
     }

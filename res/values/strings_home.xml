@@ -286,4 +286,21 @@
     <string name="aio_default">Built-in</string>
     <string name="home_min_left">%1$d min left</string>
     <string name="home_hour_min_left">%1$d h %2$d min left</string>
+    <string name="arrange_section">Home and menu</string>
+    <string name="arrange_start">Open the app on</string>
+    <string name="arrange_start_help">The tab you see first. Back leads here too.</string>
+    <string name="arrange_rows">Home rows</string>
+    <string name="arrange_rows_help">Choose which rows Home shows, and their order.</string>
+    <string name="arrange_menu">Menu</string>
+    <string name="arrange_menu_help">Choose which tabs the menu shows, and their order.</string>
+    <string name="arrange_hero">Top picture</string>
+    <string name="arrange_all">All shown</string>
+    <string name="arrange_hidden">%1$d hidden</string>
+    <string name="arrange_on">Shown</string>
+    <string name="arrange_off">Hidden</string>
+    <string name="arrange_up">Move %1$s up</string>
+    <string name="arrange_down">Move %1$s down</string>
+    <string name="mdb_help">Your own free API key (mdblist.com, Preferences, API Access) puts IMDb and Rotten Tomatoes ratings on posters. Empty: off.</string>
+    <string name="mdb_bad_key">MDBList does not know this key</string>
+    <string name="mdb_no_answer">MDBList did not answer. Try again in a moment</string>
 </resources>

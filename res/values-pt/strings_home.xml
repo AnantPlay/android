@@ -265,4 +265,21 @@
     <string name="aio_default">Integrado</string>
     <string name="home_min_left">Faltam %1$d min</string>
     <string name="home_hour_min_left">Faltam %1$d h %2$d min</string>
+    <string name="arrange_section">Início e menu</string>
+    <string name="arrange_start">Abrir o app em</string>
+    <string name="arrange_start_help">A aba que você vê primeiro. Voltar também leva a ela.</string>
+    <string name="arrange_rows">Linhas do Início</string>
+    <string name="arrange_rows_help">Escolha quais linhas o Início mostra e em que ordem.</string>
+    <string name="arrange_menu">Menu</string>
+    <string name="arrange_menu_help">Escolha quais abas o menu mostra e em que ordem.</string>
+    <string name="arrange_hero">Imagem do topo</string>
+    <string name="arrange_all">Tudo visível</string>
+    <string name="arrange_hidden">%1$d ocultas</string>
+    <string name="arrange_on">Visível</string>
+    <string name="arrange_off">Oculta</string>
+    <string name="arrange_up">Subir %1$s</string>
+    <string name="arrange_down">Descer %1$s</string>
+    <string name="mdb_help">Sua própria chave de API gratuita (mdblist.com, Preferences, API Access) põe as notas do IMDb e do Rotten Tomatoes nos pôsteres. Vazio: desligado.</string>
+    <string name="mdb_bad_key">O MDBList não reconhece esta chave</string>
+    <string name="mdb_no_answer">O MDBList não respondeu. Tente de novo em instantes</string>
 </resources>

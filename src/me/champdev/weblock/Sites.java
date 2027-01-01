@@ -64,6 +64,7 @@ final class Sites {
     /** Re-read the table after a refresh brought a new one. */
     static synchronized void reloadDeeplinks() {
         deeplinks = null;
+        checked = null;
         ruleCache.clear();
         checkedAt = 0;   // the sources changed: the next look at the site lists goes to the files
     }
@@ -102,6 +103,25 @@ final class Sites {
     static boolean stable(String siteUrl) {
         org.json.JSONObject site = rules(siteUrl);
         return site != null && site.optBoolean("stable");
+    }
+
+    private static org.json.JSONObject checked;   // the scraper's daily check, by site name: {"movy": {"movie": 0, "episode": 2}} = checks in a row without a video
+
+    /** 1 = a video started there at the last check, -1 = none did two checks in a row, 0 = not known. `kind`: movie, episode or anime. */
+    static synchronized int works(String siteUrl, String kind) {
+        if (checked == null) checked = checked(Sources.read(Sources.working()), System.currentTimeMillis() / 1000);
+        org.json.JSONObject s = checked.optJSONObject(name(hostOf(siteUrl)));
+        int missed = s == null ? 1 : s.optInt(kind, 1);
+        return missed == 0 ? 1 : missed >= 2 ? -1 : 0;
+    }
+
+    /** The check's sites; none when it is over a week old (the job stopped: sites have changed since). */
+    static org.json.JSONObject checked(String json, long now) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            if (now - o.optLong("at") < 7 * 86400) return o.getJSONObject("sites");
+        } catch (JSONException none) { }
+        return new org.json.JSONObject();
     }
 
     /** Whether the site's anime address says Sub or Dub. */

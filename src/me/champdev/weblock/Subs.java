@@ -596,7 +596,7 @@ final class Subs {
     }
 
     /** A rounded button with the accent ring when focused (remote) or pressed; `size` 0 = as wide as its text. */
-    private static android.widget.TextView button(android.app.Activity a, String text, int size, android.view.View.OnClickListener click) {
+    static android.widget.TextView button(android.app.Activity a, String text, int size, android.view.View.OnClickListener click) {
         android.widget.TextView b = new android.widget.TextView(a);
         b.setText(text);
         b.setTextColor(Home.TEXT);

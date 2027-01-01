@@ -38,7 +38,9 @@ public class TitleActivity extends Home {
         held = !loaded;
         super.onCreate(state);
         if (held) Catalog.rows.execute(() -> {
-            Catalog.Title full = Catalog.details(t.type, t.id);
+            Catalog.Title got = Catalog.details(t.type, t.id);
+            if (got == null) { android.os.SystemClock.sleep(1500); got = Catalog.details(t.type, t.id); }   // one failed request left the page empty until it was opened again
+            final Catalog.Title full = got;
             // An animated title from the movie / TV catalog (or search, My list) that the anime databases know: show anime sites
             runOnUiThread(() -> {
                 if (full != null) Catalog.fill(t, full);   // here, not while the page is being drawn from it
@@ -130,19 +132,25 @@ public class TitleActivity extends Home {
         // year, length, then badges: IMDb, Rotten Tomatoes and the age rating (the last two come from Wikidata a moment later)
         LinearLayout metaRow = new LinearLayout(this);
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        metaRow.setClipChildren(false);   // a rating's ring is higher than the line
+        metaRow.setClipToPadding(false);
+        info.setClipChildren(false);
+        info.setClipToPadding(false);
         metaRow.setPadding(0, dp(6), 0, 0);
         TextView when = text(String.join("  ·  ", meta), sp(15, 13), MUTED, false);
         when.setSingleLine();
         when.setEllipsize(TextUtils.TruncateAt.END);
         metaRow.addView(when, new LinearLayout.LayoutParams(-2, -2, 1));   // gives way when the badges need the room (a phone): they stay on one line
-        if (!t.rating.isEmpty() && imdb) metaRow.addView(badge("IMDb", t.rating, 0xFFF5C518, 0xFF000000, 0));
+        if (!t.rating.isEmpty() && imdb) metaRow.addView(link(badge("IMDb", t.rating, 0xFFF5C518, 0xFF000000, 0), "IMDb " + t.rating, "https://www.imdb.com/title/" + t.id + "/"));
         if (!t.age.isEmpty()) metaRow.addView(badge(t.age, null, 0, 0, 0));   // AIOMetadata's, at once
         info.addView(metaRow, new LinearLayout.LayoutParams(-2, -2));
         if (imdb) App.io.execute(() -> {
-            String[] r = Catalog.ratings(t.id, App.region());
+            String[] r = Catalog.ratings(t.id, App.region()), own = Mdb.of(t.id);   // MDBList knows more titles than Wikidata, and today's number
+            String tomato = own != null && !own[1].isEmpty() ? own[1] : r[0], at = own != null && !own[2].isEmpty() ? own[2] : r[2];
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (!r[0].isEmpty()) metaRow.addView(badge(null, r[0], 0, 0, R.drawable.ic_tomato));
+                if (!tomato.isEmpty()) metaRow.addView(link(badge(null, tomato, 0, 0, R.drawable.ic_tomato), "Rotten Tomatoes " + tomato,
+                    !at.isEmpty() ? at : "https://www.rottentomatoes.com/search?search=" + android.net.Uri.encode(t.name)));
                 if (!r[1].isEmpty() && t.age.isEmpty()) metaRow.addView(badge(r[1], null, 0, 0, 0));
             });
         });
@@ -368,8 +376,9 @@ public class TitleActivity extends Home {
             final Runnable[] tryWatch = new Runnable[1];
             tryWatch[0] = () -> {
                 if (watchBtn != watch) return;   // a newer build of this page superseded this one
-                if (touches != atTouches || focusKeys != atKeys) return;   // the user has taken the remote: leave their place alone
                 View f = getCurrentFocus();
+                // The user has taken the remote: leave their place alone. A key pressed while the page was still loading found no place: Watch takes the focus then too
+                if (touches != atTouches || focusKeys != atKeys && f != null && f != col) return;
                 if (f == watch) { col.setFocusable(false); return; }
                 if (f != null && f != col && inside(f, col)) return;   // already on a card in the page
                 watch.requestFocus();
@@ -702,9 +711,9 @@ public class TitleActivity extends Home {
             row = new ArrayList<>(row);
             // a site with Cloudflare's "verify you are human" check goes last
             // each site's rank worked out once: the sort asks for it thousands of times, and on the screen's thread that took a second
-            // and the sites you played the most titles on before all of that
+            // and the sites you played the most titles on before all of that; a site where nothing played at the last daily checks drops back
             java.util.Map<Sites.Site, Integer> rank = new java.util.HashMap<>();
-            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -(Sites.plays(s) * 100 + (Sites.stable(s.url) ? 32 : 0) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
+            for (Sites.Site s : row) rank.put(s, Sites.cloudflare(s.url) ? Integer.MAX_VALUE : -(Sites.plays(s) * 100 + (Sites.stable(s.url) ? 32 : 0) + 48 * Sites.works(s.url, kinds[0]) + support(s.url, kinds) * 2 + (s.tagList.contains("4K") ? 1 : 0)));
             row.sort(java.util.Comparator.comparingInt(rank::get));
         }
         List<Sites.Site> out = Sites.merged(Sites.favorites(), row == null ? new ArrayList<>() : row);
@@ -803,6 +812,20 @@ public class TitleActivity extends Home {
 
     String siteKey() {
         return t.anime ? "watchsite:anime" : "watchsite";
+    }
+
+    /** A rating that opens its own page when pressed. */
+    TextView link(TextView badge, String says, String url) {
+        int pad = dp(6);   // easier to hit, without making the line any higher
+        badge.setPadding(dp(4), pad, dp(4), pad);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) badge.getLayoutParams();
+        lp.topMargin = lp.bottomMargin = -pad;
+        lp.leftMargin -= dp(4);   // nor any longer
+        lp.rightMargin = -dp(4);
+        badge.setContentDescription(says);
+        focusable(badge, dp(6));
+        badge.setOnClickListener(v -> openLink(url));
+        return badge;
     }
 
     /** A small badge after the year: a tag (filled in `bg`, or outlined when bg is 0), then a value; or an icon, then the value. */

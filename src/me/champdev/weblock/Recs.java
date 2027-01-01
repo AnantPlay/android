@@ -94,7 +94,7 @@ final class Recs {
     static List<Catalog.Title> anime(String imdb) {
         List<Catalog.Title> out = new ArrayList<>();
         try {
-            String arm = Catalog.get("https://arm.haglund.dev/api/v2/imdb?id=" + imdb, true);
+            String arm = Catalog.arm(imdb);
             if (arm == null) return out;
             JSONArray entries = new JSONArray(arm);
             long anilist = -1;

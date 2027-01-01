@@ -265,4 +265,21 @@
     <string name="aio_default">مدمج</string>
     <string name="home_min_left">بقي %1$d دقيقة</string>
     <string name="home_hour_min_left">بقي %1$d س %2$d د</string>
+    <string name="arrange_section">الرئيسية والقائمة</string>
+    <string name="arrange_start">فتح التطبيق على</string>
+    <string name="arrange_start_help">علامة التبويب التي تراها أولاً. زر الرجوع يعود إليها أيضاً.</string>
+    <string name="arrange_rows">صفوف الرئيسية</string>
+    <string name="arrange_rows_help">اختر الصفوف التي تظهر في الرئيسية وترتيبها.</string>
+    <string name="arrange_menu">القائمة</string>
+    <string name="arrange_menu_help">اختر علامات التبويب التي تظهر في القائمة وترتيبها.</string>
+    <string name="arrange_hero">الصورة العلوية</string>
+    <string name="arrange_all">الكل ظاهر</string>
+    <string name="arrange_hidden">%1$d مخفي</string>
+    <string name="arrange_on">ظاهر</string>
+    <string name="arrange_off">مخفي</string>
+    <string name="arrange_up">نقل %1$s لأعلى</string>
+    <string name="arrange_down">نقل %1$s لأسفل</string>
+    <string name="mdb_help">مفتاح API المجاني الخاص بك (mdblist.com ثم Preferences ثم API Access) يضع تقييمات IMDb وRotten Tomatoes على الملصقات. فارغ: إيقاف.</string>
+    <string name="mdb_bad_key">لا يعرف MDBList هذا المفتاح</string>
+    <string name="mdb_no_answer">لم يستجب MDBList. حاول بعد قليل</string>
 </resources>

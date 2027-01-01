@@ -265,4 +265,21 @@
     <string name="aio_default">Bawaan</string>
     <string name="home_min_left">Sisa %1$d mnt</string>
     <string name="home_hour_min_left">Sisa %1$d j %2$d mnt</string>
+    <string name="arrange_section">Beranda dan menu</string>
+    <string name="arrange_start">Buka aplikasi di</string>
+    <string name="arrange_start_help">Tab yang pertama terlihat. Tombol kembali juga ke sini.</string>
+    <string name="arrange_rows">Baris Beranda</string>
+    <string name="arrange_rows_help">Pilih baris yang tampil di Beranda dan urutannya.</string>
+    <string name="arrange_menu">Menu</string>
+    <string name="arrange_menu_help">Pilih tab yang tampil di menu dan urutannya.</string>
+    <string name="arrange_hero">Gambar atas</string>
+    <string name="arrange_all">Semua tampil</string>
+    <string name="arrange_hidden">%1$d disembunyikan</string>
+    <string name="arrange_on">Tampil</string>
+    <string name="arrange_off">Tersembunyi</string>
+    <string name="arrange_up">Naikkan %1$s</string>
+    <string name="arrange_down">Turunkan %1$s</string>
+    <string name="mdb_help">Kunci API gratis milikmu (mdblist.com, Preferences, API Access) menampilkan nilai IMDb dan Rotten Tomatoes di poster. Kosong: mati.</string>
+    <string name="mdb_bad_key">MDBList tidak mengenal kunci ini</string>
+    <string name="mdb_no_answer">MDBList tidak menjawab. Coba sebentar lagi</string>
 </resources>

@@ -265,4 +265,21 @@
     <string name="aio_default">इन-बिल्ट</string>
     <string name="home_min_left">%1$d मिनट बाकी</string>
     <string name="home_hour_min_left">%1$d घंटे %2$d मिनट बाकी</string>
+    <string name="arrange_section">होम और मेन्यू</string>
+    <string name="arrange_start">ऐप यहाँ खुले</string>
+    <string name="arrange_start_help">सबसे पहले दिखने वाला टैब। बैक बटन भी यहीं लाता है।</string>
+    <string name="arrange_rows">होम की पंक्तियाँ</string>
+    <string name="arrange_rows_help">चुनें कि होम पर कौन सी पंक्तियाँ दिखें और किस क्रम में।</string>
+    <string name="arrange_menu">मेन्यू</string>
+    <string name="arrange_menu_help">चुनें कि मेन्यू में कौन से टैब दिखें और किस क्रम में।</string>
+    <string name="arrange_hero">ऊपर की तस्वीर</string>
+    <string name="arrange_all">सब दिख रहे हैं</string>
+    <string name="arrange_hidden">%1$d छिपे</string>
+    <string name="arrange_on">दिख रहा है</string>
+    <string name="arrange_off">छिपा है</string>
+    <string name="arrange_up">%1$s को ऊपर ले जाएँ</string>
+    <string name="arrange_down">%1$s को नीचे ले जाएँ</string>
+    <string name="mdb_help">आपकी अपनी मुफ़्त API कुंजी (mdblist.com, Preferences, API Access) पोस्टर पर IMDb और Rotten Tomatoes की रेटिंग दिखाती है। खाली: बंद।</string>
+    <string name="mdb_bad_key">MDBList इस कुंजी को नहीं पहचानता</string>
+    <string name="mdb_no_answer">MDBList से जवाब नहीं मिला। थोड़ी देर में फिर कोशिश करें</string>
 </resources>

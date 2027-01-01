@@ -211,13 +211,14 @@ final class Catalog {
     static final String[][] BOARDS = {{"US", "P1657"}, {"GB", "P2629"}, {"DE", "P1981"}, {"AT", "P1981"}, {"IN", "P6452"}, {"JP", "P2756"}, {"KR", "P3818"},
         {"AU", "P3156"}, {"FR", "P2758"}, {"ES", "P3306"}, {"NL", "P2684"}, {"IE", "P7573"}, {"PH", "P8889"}, {"ID", "P13773"}, {"HU", "P2363"}, {"RU", "P2637"}};
 
-    /** {Rotten Tomatoes "87%" or "", age rating "PG-13" or ""} for an IMDb id: the viewer's country's board, else the US one, else the UK's. Cached a day. Off the main thread. */
+    /** {Rotten Tomatoes "87%" or "", age rating "PG-13" or "", its page on Rotten Tomatoes or ""} for an IMDb id: the viewer's country's board, else the US one, else the UK's. Cached a day. Off the main thread. */
     static String[] ratings(String imdb, String country) {
-        String[] out = {"", ""};
+        String[] out = {"", "", ""};
         if (imdb == null || !imdb.matches("tt\\d{1,10}")) return out;
         StringBuilder boards = new StringBuilder();
         for (String[] b : BOARDS) boards.append("(wdt:").append(b[1]).append(" \"").append(b[0]).append("\")");
         String q = "SELECT ?k ?v ?w WHERE { ?f wdt:P345 \"" + imdb + "\". { ?f p:P444 ?s. ?s ps:P444 ?v; pq:P447 wd:Q105584. BIND(\"rt\" AS ?k) OPTIONAL { ?s pq:P585 ?w } }"
+            + " UNION { ?f wdt:P1258 ?v. BIND(\"page\" AS ?k) }"
             + " UNION { VALUES (?p ?k) {" + boards + "} ?f ?p ?c. ?c rdfs:label ?v. FILTER(lang(?v) = \"en\") } }";
         try {
             String url = "https://query.wikidata.org/sparql?format=json&query=" + java.net.URLEncoder.encode(q, "UTF-8");
@@ -236,7 +237,8 @@ final class Catalog {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject r = rows.getJSONObject(i);
                 String k = r.getJSONObject("k").getString("value"), v = r.getJSONObject("v").getString("value");
-                if (k.equals("rt")) {   // the Tomatometer (a percentage), the newest one when it was measured more than once
+                if (k.equals("page")) out[2] = Mdb.page(v);
+                else if (k.equals("rt")) {   // the Tomatometer (a percentage), the newest one when it was measured more than once
                     String w = r.has("w") ? r.getJSONObject("w").getString("value") : "";
                     if (v.endsWith("%") && (out[0].isEmpty() || w.compareTo(when) > 0)) { out[0] = v; when = w; }
                 } else {
@@ -499,14 +501,22 @@ final class Catalog {
      * they have one entry per season, or one entry for the whole run (One Piece), counted from its first episode.
      * From arm.haglund.dev (by IMDb id); empty when unknown. Call off the main thread.
      */
+    /** The anime databases' ids for an IMDb id, as the service answers; null when it does not. */
+    static String arm(String imdb) {
+        if (imdb == null || !imdb.startsWith("tt")) return null;
+        String url = "https://arm.haglund.dev/api/v2/imdb?id=" + imdb, text = get(url, true);
+        // the service's cache holds an error for some ids, for days (One Piece, 2026-12-30): an address it has not seen gets the real answer
+        return text != null ? text : get(url + "&again=" + System.currentTimeMillis() / 86_400_000L, true);
+    }
+
     /** Whether an IMDb title is an anime (the anime databases know it): for an animated title that came from Cinemeta. Off the main thread. */
     static boolean isAnime(String imdb) {
-        String text = imdb != null && imdb.startsWith("tt") ? get("https://arm.haglund.dev/api/v2/imdb?id=" + imdb, true) : null;
+        String text = arm(imdb);
         return text != null && text.trim().startsWith("[{");
     }
 
     static java.util.Map<String, String> animeEntry(Title t, int season, int episode) {
-        String text = t.id.startsWith("tt") ? get("https://arm.haglund.dev/api/v2/imdb?id=" + t.id, true) : null;
+        String text = arm(t.id);
         return text == null ? new java.util.HashMap<>() : animeEntry(text, t, season, episode);
     }
 

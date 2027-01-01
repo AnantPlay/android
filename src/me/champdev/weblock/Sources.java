@@ -319,8 +319,16 @@ final class Sources {
     static void refreshLinks() {
         boolean c = false;
         for (Source s : added(DEEPLINKS)) if (old(data(s), LINKS_REFRESH)) c |= fetch(s);
+        // which sites play right now: checked every day by the scraper, named in the index ("working")
+        if (indexes().contains(INDEX) && old(working(), 6 * LINKS_REFRESH)) {
+            String at = "";
+            try { at = new JSONObject(read(indexFile(INDEX))).optString("working"); } catch (JSONException none) { }
+            if (at.startsWith("https://")) c |= fetch(at, working(), "working");
+        }
         if (c) Sites.reloadDeeplinks();
     }
+
+    static File working() { return new File(App.app.getFilesDir(), "working.json"); }
 
     /** Readers forget what they parsed, so the next look uses the files now on disk. */
     static void changed() {
