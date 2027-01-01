@@ -70,7 +70,6 @@
     <string name="search_channels_for">القنوات: %1$s</string>
     <string name="search_sites_n">"المواقع  ·  %1$d"</string>
     <string name="search_sites_cut">"المواقع  ·  %1$d (يُعرض %2$d)"</string>
-    <string name="search_searching">جارٍ البحث عن الأفلام والمسلسلات…</string>
     <string name="title_no_site">لا يوجد موقع متاح</string>
     <string name="title_watch_on">"▶  شاهد على %1$s"</string>
     <string name="title_in_list">"✓  في قائمتي"</string>

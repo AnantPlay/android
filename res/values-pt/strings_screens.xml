@@ -70,7 +70,6 @@
     <string name="search_channels_for">Canais: %1$s</string>
     <string name="search_sites_n">"Sites  ·  %1$d"</string>
     <string name="search_sites_cut">"Sites  ·  %1$d (mostrando %2$d)"</string>
-    <string name="search_searching">Buscando filmes e séries…</string>
     <string name="title_no_site">Nenhum site disponível</string>
     <string name="title_watch_on">"▶  Assistir em %1$s"</string>
     <string name="title_in_list">"✓  Na Minha lista"</string>

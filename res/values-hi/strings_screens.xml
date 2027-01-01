@@ -70,7 +70,6 @@
     <string name="search_channels_for">चैनल: %1$s</string>
     <string name="search_sites_n">"साइटें  ·  %1$d"</string>
     <string name="search_sites_cut">"साइटें  ·  %1$d (%2$d दिख रही हैं)"</string>
-    <string name="search_searching">फ़िल्में और सीरीज़ खोजी जा रही हैं…</string>
     <string name="title_no_site">कोई साइट उपलब्ध नहीं</string>
     <string name="title_watch_on">"▶  %1$s पर देखें"</string>
     <string name="title_in_list">"✓  मेरी लिस्ट में"</string>

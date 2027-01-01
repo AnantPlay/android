@@ -52,8 +52,9 @@ final class Iptv {
     static final class Channel {
         String name = "", logo = "", url = "", ua = "", ref = "", country = "", group = "", source = "";
         String playlist = "";   // which of your playlists it came from (its address), "" for the rest
-        String[] cats = {"Other"};
-        String[] langs = {};    // languages it broadcasts in (playlists that come with a by-language list only), e.g. "Hindi", "English"
+        static final String[] OTHER = {"Other"}, NONE = {};
+        String[] cats = OTHER;
+        String[] langs = NONE;    // languages it broadcasts in (playlists that come with a by-language list only), e.g. "Hindi", "English"
         boolean adult;
     }
 
@@ -95,34 +96,127 @@ final class Iptv {
     /** Every channel on disk (empty until the first download finishes). Adult ones only when the setting allows. */
     static synchronized List<Channel> all() {
         if (cache == null) {
-            List<Channel> out = new ArrayList<>(), adult = new ArrayList<>();
-            // The playlist sources: normal ones together, adult ones marked and sorted by where they came from (one entry per name)
-            for (Sources.Source src : Sources.added(Sources.PLAYLIST)) {
-                Map<String, List<String>> langs = src.languages.isEmpty() ? new HashMap<>() : languages(Sources.read(Sources.langData(src)));
-                for (Channel c : parse(Sources.read(Sources.data(src)), src.adult)) {
-                    c.source = src.name;
-                    List<String> l = langs.get(c.url);
-                    if (l != null) c.langs = l.toArray(new String[0]);
-                    (c.adult ? adult : out).add(c);
-                }
-            }
-            // The playlists you added: one category ("My playlists"), every entry kept as it is
-            for (String url : mine()) {
-                for (Channel c : parse(read(mineFile(url)), false)) {
-                    c.cats = new String[]{MINE};
-                    c.playlist = url;
-                    out.add(c);
-                }
-            }
-            Set<String> seen = new HashSet<>();
-            for (Channel c : adult) if (seen.add(c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").replaceAll("(hd|fhd|sd)$", ""))) out.add(c);
-            out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
-            cache = out;
+            String now = signature();
+            File f = file(PARSED);
+            try { if (f.exists()) cache = load(Sites.readAll(new FileInputStream(f)), now); } catch (IOException | RuntimeException broken) { }   // the playlists are still there
+            if (cache == null) { cache = gather(); List<Channel> made = cache; App.io.execute(() -> keep(made, now)); }
         }
         List<Channel> out = new ArrayList<>();
-        boolean hide = hideDead();
-        for (Channel c : cache) if ((adultOn() || !c.adult) && !(hide && isDead(c.url))) out.add(c);
+        boolean hide = hideDead(), mature = adultOn();
+        for (Channel c : cache) if ((mature || !c.adult) && !(hide && isDead(c.url))) out.add(c);
         return out;
+    }
+
+    /** Every playlist read and put together: seconds on a slow TV, so only when one of them changed. */
+    private static List<Channel> gather() {
+        List<Channel> out = new ArrayList<>(), adult = new ArrayList<>();
+        // The playlist sources: normal ones together, adult ones marked and sorted by where they came from (one entry per name)
+        for (Sources.Source src : Sources.added(Sources.PLAYLIST)) {
+            Map<String, List<String>> langs = src.languages.isEmpty() ? new HashMap<>() : languages(Sources.read(Sources.langData(src)));
+            for (Channel c : parse(Sources.read(Sources.data(src)), src.adult)) {
+                c.source = src.name;
+                List<String> l = langs.get(c.url);
+                if (l != null) c.langs = l.toArray(new String[0]);
+                (c.adult ? adult : out).add(c);
+            }
+        }
+        // The playlists you added: one category ("My playlists"), every entry kept as it is
+        for (String url : mine()) {
+            for (Channel c : parse(read(mineFile(url)), false)) {
+                c.cats = new String[]{MINE};
+                c.playlist = url;
+                out.add(c);
+            }
+        }
+        Set<String> seen = new HashSet<>();
+        for (Channel c : adult) if (seen.add(c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").replaceAll("(hd|fhd|sd)$", ""))) out.add(c);
+        out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        return out;
+    }
+
+    // ---- the finished list, kept on disk: reading 10 MB of playlists took seconds at every start, this takes a moment ----
+
+    static final String PARSED = "iptv-parsed.txt";
+    private static final String FIELD = "\u0001", WORD = "\u0002";   // between a line's fields, and the words of one: no playlist has them
+
+    /** What the finished list was made of: the app's version, and every playlist with its settings and the sum of its text. Changes when any of them does. */
+    private static String signature() {
+        StringBuilder s = new StringBuilder(Update.installed());
+        for (Sources.Source src : Sources.added(Sources.PLAYLIST)) {
+            s.append(' ').append(src.url).append(' ').append(src.name).append(' ').append(src.adult).append(' ').append(sum(Sources.data(src)));
+            if (!src.languages.isEmpty()) s.append(' ').append(sum(Sources.langData(src)));
+        }
+        for (String url : mine()) s.append(' ').append(url).append(' ').append(sum(file(mineFile(url))));
+        return s.toString().replace('\n', ' ');
+    }
+
+    private static String sum(File f) {
+        java.util.zip.CRC32 c = new java.util.zip.CRC32();
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) > 0; ) c.update(b, 0, n);
+        } catch (IOException none) { return "0"; }
+        return f.length() + ":" + c.getValue();
+    }
+
+    private static void keep(List<Channel> all, String signature) {
+        File tmp = file(PARSED + ".tmp");
+        try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(tmp), "UTF-8"))) {
+            write(all, signature, w);
+        } catch (IOException full) { tmp.delete(); return; }
+        tmp.renameTo(file(PARSED));
+    }
+
+    /** The signature, how many lines follow of each sort, then what many channels share (a line for each set), then a line a channel. */
+    static void write(List<Channel> all, String signature, java.io.Writer w) throws IOException {
+        Map<String, Integer> sets = new java.util.LinkedHashMap<>();
+        int[] of = new int[all.size()];
+        for (int i = 0; i < of.length; i++) {
+            Channel c = all.get(i);
+            String set = String.join(FIELD, c.ua, c.ref, c.country, c.group, c.source, c.playlist, c.adult ? "1" : "", String.join(WORD, c.cats), String.join(WORD, c.langs));
+            Integer n = sets.get(set);
+            if (n == null) sets.put(set, n = sets.size());
+            of[i] = n;
+        }
+        w.write(signature + "\n" + sets.size() + "\n" + of.length + "\n");
+        for (String set : sets.keySet()) w.write(set + "\n");
+        for (int i = 0; i < of.length; i++) {
+            Channel c = all.get(i);
+            w.write(of[i] + FIELD + c.name + FIELD + c.logo + FIELD + c.url + "\n");
+        }
+    }
+
+    /** What write() wrote; null when it was made of something else, or is cut short. */
+    static List<Channel> load(String text, String signature) {
+        if (!text.startsWith(signature + "\n")) return null;
+        int[] at = {signature.length() + 1};
+        Channel[] sets = new Channel[Integer.parseInt(line(text, at))];
+        int count = Integer.parseInt(line(text, at));
+        for (int i = 0; i < sets.length; i++) {
+            String[] f = line(text, at).split(FIELD, -1);
+            Channel c = sets[i] = new Channel();
+            c.ua = f[0]; c.ref = f[1]; c.country = f[2]; c.group = f[3]; c.source = f[4]; c.playlist = f[5]; c.adult = !f[6].isEmpty();
+            c.cats = f[7].split(WORD, -1);
+            if (!f[8].isEmpty()) c.langs = f[8].split(WORD, -1);
+        }
+        List<Channel> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int from = at[0], a = text.indexOf('\u0001', from), b = text.indexOf('\u0001', a + 1), d = text.indexOf('\u0001', b + 1), end = text.indexOf('\n', d + 1);
+            Channel s = sets[Integer.parseInt(text.substring(from, a))], c = new Channel();
+            c.name = text.substring(a + 1, b); c.logo = text.substring(b + 1, d); c.url = text.substring(d + 1, end);
+            at[0] = end + 1;
+            c.ua = s.ua; c.ref = s.ref; c.country = s.country; c.group = s.group; c.source = s.source; c.playlist = s.playlist; c.adult = s.adult; c.cats = s.cats; c.langs = s.langs;
+            out.add(c);
+        }
+        return out;
+    }
+
+    /** The line that starts at at[0], which moves on to the next; an IndexOutOfBounds at the end of a cut file (all() then reads the playlists). */
+    private static String line(String text, int[] at) {
+        int end = text.indexOf('\n', at[0]);
+        String l = text.substring(at[0], end);
+        at[0] = end + 1;
+        return l;
     }
 
     /** The channels hidden as offline (the background check could not reach them), by name. */
@@ -140,8 +234,7 @@ final class Iptv {
         for (String line : m3u.split("\n")) {
             line = line.trim();
             if (line.startsWith("#EXTINF")) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("group-title=\"([^\"]*)\"").matcher(line);
-                group = m.find() ? m.group(1) : null;
+                group = attr(line, "group-title");
             } else if (!line.isEmpty() && !line.startsWith("#") && group != null) {
                 for (String g : group.split(";")) if (!g.isEmpty() && !g.equals("Undefined")) out.computeIfAbsent(line, k -> new ArrayList<>(2)).add(g);
                 group = null;
@@ -168,13 +261,16 @@ final class Iptv {
     static synchronized void loadHealth() {
         if (healthLoaded) return;
         healthLoaded = true;
-        for (String line : read("iptv-health.txt").split("\n")) {
-            String[] f = line.split(" ", 2);
-            try { if (f.length == 2) health.put(f[1], Long.parseLong(f[0])); } catch (NumberFormatException ignored) { }
-        }
-        for (String line : read("iptv-good.txt").split("\n")) {
-            String[] f = line.split(" ", 2);
-            try { if (f.length == 2) good.put(f[1], Long.parseLong(f[0])); } catch (NumberFormatException ignored) { }
+        times("iptv-health.txt", health);
+        times("iptv-good.txt", good);
+    }
+
+    /** Lines of a time and an address. */
+    private static void times(String file, Map<String, Long> into) {
+        String text = read(file);
+        for (int at = 0, end; (end = text.indexOf('\n', at)) > 0; at = end + 1) {
+            int gap = text.indexOf(' ', at);
+            try { if (gap > at && gap < end) into.put(text.substring(gap + 1, end), Long.parseLong(text.substring(at, gap))); } catch (NumberFormatException ignored) { }
         }
     }
 
@@ -249,7 +345,7 @@ final class Iptv {
 
     /** One line for the top of the IPTV tab, "" when there is nothing to say. */
     static String statusLine() {
-        if (sweeping) return App.t(R.string.iptv_checking, sweepDone, sweepTotal);
+        if (sweeping && sweepTotal > 0) return App.t(R.string.iptv_checking, sweepDone, sweepTotal);
         int dead = deadCount();
         return dead > 0 && hideDead() ? App.t(R.string.iptv_offline_hidden, dead) : "";
     }
@@ -334,6 +430,7 @@ final class Iptv {
             Sources.refresh(Sources.PLAYLIST);
             for (String url : mine()) fetchMine(url);
             synchronized (Iptv.class) { cache = null; }
+            all();   // read here, so the tab that is drawn next has them
             for (Sources.Source src : Sources.added(Sources.PLAYLIST)) if (Sources.data(src).exists()) return true;
             return Sources.added(Sources.PLAYLIST).isEmpty();
         } finally {
@@ -559,10 +656,15 @@ final class Iptv {
         return "";
     }
 
+    private static final Map<String, String> countries = new java.util.concurrent.ConcurrentHashMap<>();   // asked for once each: Android takes its time over a name
+
     static String country(String code) {
-        if (code.equals("uk")) code = "gb";
-        String n = new Locale("", code.toUpperCase(Locale.ROOT)).getDisplayCountry(Locale.ENGLISH);
-        return n.isEmpty() ? code.toUpperCase(Locale.ROOT) : n;
+        String known = countries.get(code);
+        if (known != null) return known;
+        String big = code.equals("uk") ? "GB" : code.toUpperCase(Locale.ROOT), n = new Locale("", big).getDisplayCountry(Locale.ENGLISH);
+        if (n.isEmpty()) n = big;
+        countries.put(code, n);
+        return n;
     }
 
     // ---- pins: a channel list with its chips (India · Hindi · News) kept as its own row on the IPTV tab ----

@@ -70,7 +70,6 @@
     <string name="search_channels_for">Saluran: %1$s</string>
     <string name="search_sites_n">"Situs  ·  %1$d"</string>
     <string name="search_sites_cut">"Situs  ·  %1$d (menampilkan %2$d)"</string>
-    <string name="search_searching">Mencari film dan serial…</string>
     <string name="title_no_site">Tidak ada situs</string>
     <string name="title_watch_on">"▶  Tonton di %1$s"</string>
     <string name="title_in_list">"✓  Di Daftar saya"</string>

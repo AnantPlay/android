@@ -15,7 +15,10 @@ import java.util.List;
 /** Movies and series from Cinemeta (Stremio's public catalog, no key): popular lists, search, details with episodes. */
 final class Catalog {
     static final String BASE = "https://v3-cinemeta.strem.io";
-    static final long TTL = 6L * 3600 * 1000;
+    static final long TTL = 6L * 3600 * 1000;   // older than this, a list is fetched again
+    static final long KEEP = 14L * 24 * 3600 * 1000;   // up to this old, it is shown until the new one is here
+    /** The lists' own workers: on App.io they waited behind the start's downloads (sources, scripts, updates). */
+    static final java.util.concurrent.ExecutorService rows = java.util.concurrent.Executors.newFixedThreadPool(6);
     static final String[] GENRES = {"Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family",
         "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western"};
     /** Genre chips that are really other lists: popular titles out lately (see fresh), and Cinemeta's catalog of this year's releases. */
@@ -251,9 +254,16 @@ final class Catalog {
     }
 
     /** A fresh cached copy of a catalog path, else null (no network). */
+    static final java.util.concurrent.atomic.AtomicInteger oldReads = new java.util.concurrent.atomic.AtomicInteger();   // how often disk() gave a copy past its TTL
+
+    /** What a copy of this age is good for: 0 = as it is, 1 = shown while a new one is fetched, 2 = not any more. */
+    static int state(long age) { return age > KEEP ? 2 : age > TTL ? 1 : 0; }
+
     static String disk(String path) {
         File f = file(path);
-        if (!f.exists() || System.currentTimeMillis() - f.lastModified() > TTL) return null;
+        int state = f.exists() ? state(System.currentTimeMillis() - f.lastModified()) : 2;
+        if (state == 2) return null;
+        if (state == 1) oldReads.incrementAndGet();
         try {
             return Sites.readAll(new java.io.FileInputStream(f));
         } catch (IOException e) {
@@ -427,13 +437,27 @@ final class Catalog {
         return !t.background.isEmpty() ? t.background : t.id.startsWith("tt") ? "https://images.metahub.space/background/medium/" + t.id + "/img" : "";
     }
 
-    /** The list if a fresh copy is already on disk (no network), else null: lets a row draw without waiting. */
+    /** The list as it is on disk, up to KEEP old (no network), else null: a row draws without waiting. old() says whether to renew() it. */
     static List<Title> cached(String type, String extra) {
         String key = type + "|" + extra;
         Object[] hit = memo.get(key);
         if (hit != null && System.currentTimeMillis() - (Long) hit[0] < 10 * 60000) { @SuppressWarnings("unchecked") List<Title> l = (List<Title>) hit[1]; return l; }
+        int before = oldReads.get();
         List<Title> list = fromDisk(type, extra);
-        if (list != null && !list.isEmpty()) memo.put(key, new Object[]{System.currentTimeMillis(), list});
+        if (list != null && !list.isEmpty()) memo.put(key, new Object[]{System.currentTimeMillis(), list, oldReads.get() != before});
+        return list;
+    }
+
+    /** Whether the list cached() gives is past its TTL. */
+    static boolean old(String type, String extra) {
+        Object[] hit = memo.get(type + "|" + extra);
+        return hit != null && (Boolean) hit[2];
+    }
+
+    /** list(), kept for the next cached(). Network: off the main thread. */
+    static List<Title> renew(String type, String extra) {
+        List<Title> list = list(type, extra);
+        if (list != null && !list.isEmpty()) memo.put(type + "|" + extra, new Object[]{System.currentTimeMillis(), list, false});
         return list;
     }
 
@@ -466,13 +490,8 @@ final class Catalog {
         if (extra.startsWith("genre=" + POPULAR_ANIME)) return popularAnime(extra, true);
         if (extra.startsWith("genre=" + NEW)) return extra.contains("skip=") ? new ArrayList<>() : fresh(type, true);
         if (extra.startsWith("genre=" + PLATFORM) && extra.contains("skip=")) return new ArrayList<>();
-        File f = file(extra.startsWith("genre=" + PLATFORM) ? platformPath(type, extra.substring(6 + PLATFORM.length())) : path(type, extra));
-        if (!f.exists() || System.currentTimeMillis() - f.lastModified() > TTL) return null;
-        try {
-            return parseList(Sites.readAll(new java.io.FileInputStream(f)), type);
-        } catch (IOException e) {
-            return null;
-        }
+        String text = disk(extra.startsWith("genre=" + PLATFORM) ? platformPath(type, extra.substring(6 + PLATFORM.length())) : path(type, extra));
+        return text == null ? null : parseList(text, type);
     }
 
     /**
@@ -523,9 +542,30 @@ final class Catalog {
      * the same time and adds its artwork, logo, cast and age rating (see merge); it gets 8 seconds, then the page goes on without it.
      */
     static void fill(Title t) {
-        java.util.concurrent.Future<Title> aio = Aio.on() ? Aio.lane.submit(() -> Aio.meta(t.type, t.id)) : null;
+        Title full = details(t.type, t.id);
+        if (full != null) fill(t, full);
+    }
+
+    /** The same from what is in memory (details): false when it has to be asked first. */
+    static boolean filled(Title t) {
+        Object[] hit = pages.get(t.id);
+        if (hit == null || System.currentTimeMillis() - (Long) hit[0] > TTL) return false;
+        fill(t, (Title) hit[1]);
+        return true;
+    }
+
+    // the last titles asked for, with their time: a title the remote rests on opens with everything in place (Home.ahead)
+    private static final java.util.Map<String, Object[]> pages = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String, Object[]>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object[]> e) { return size() > (App.lowRam() ? 5 : 20); }
+    });
+
+    /** A title's own page from Cinemeta and the viewer's AIOMetadata setup; null when neither answers. Waits for the network. */
+    static Title details(String type, String id) {
+        Object[] hit = pages.get(id);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[0] < TTL) return (Title) hit[1];
+        java.util.concurrent.Future<Title> aio = Aio.on() ? Aio.lane.submit(() -> Aio.meta(type, id)) : null;
         long until = System.currentTimeMillis() + 8000;
-        String text = get("/meta/" + t.type + "/" + t.id + ".json", true);
+        String text = get("/meta/" + type + "/" + id + ".json", true);
         Title extra = null;
         if (aio != null) try {
             extra = aio.get(Math.max(0, until - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -533,10 +573,17 @@ final class Catalog {
             aio.cancel(false);   // not interrupted: the answer is still cached for the next visit
         }
         Title full = null;
-        if (text != null) try { full = parse(new JSONObject(text).getJSONObject("meta"), t.type); } catch (JSONException ignored) { }
+        if (text != null) try { full = parse(new JSONObject(text).getJSONObject("meta"), type); } catch (JSONException ignored) { }
+        boolean whole = full != null && (aio == null || extra != null);
         if (full == null) full = extra;   // Cinemeta down, or it doesn't know the title
         else if (extra != null) merge(full, extra);
-        if (full == null) return;
+        if (full == null) return null;
+        if (!full.anime && full.genres.contains("Animation") && isAnime(id)) full.anime = true;
+        if (whole) pages.put(id, new Object[]{System.currentTimeMillis(), full});
+        return full;
+    }
+
+    static void fill(Title t, Title full) {
         if (t.name.isEmpty()) t.name = full.name;   // opened by its id alone (an anantplay://title link)
         t.overview = full.overview;
         t.runtime = full.runtime;
@@ -558,7 +605,7 @@ final class Catalog {
         if (!full.age.isEmpty()) t.age = full.age;
         if (!full.people.isEmpty()) { t.people.clear(); t.people.addAll(full.people); }
         if (t.poster.isEmpty() || t.poster.equals("null")) t.poster = full.poster;
-        if (!t.anime && (full.anime || t.genres.contains("Animation") && isAnime(t.id))) t.anime = true;   // also a title known only by its page's name (Continue watching)
+        if (full.anime) t.anime = true;   // also a title known only by its page's name (Continue watching)
     }
 
     /**
@@ -699,11 +746,28 @@ final class Catalog {
         }
     }
 
+    static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.FutureTask<String>> flights = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A file of the cache, downloaded when it is past its TTL. Asked for again while it is on its way (a language's four rows are one file): the same download. */
     static String get(String path, boolean keep) {
+        return once(path, () -> download(path, keep));
+    }
+
+    /** Runs `work`, or waits for the same work already under way; null when it failed. */
+    static String once(String path, java.util.concurrent.Callable<String> work) {
+        java.util.concurrent.FutureTask<String> mine = new java.util.concurrent.FutureTask<>(work), other = flights.putIfAbsent(path, mine);
+        if (other == null) {
+            mine.run();
+            flights.remove(path);
+        }
+        try { return (other == null ? mine : other).get(); } catch (InterruptedException | java.util.concurrent.ExecutionException e) { return null; }
+    }
+
+    private static String download(String path, boolean keep) {
         File f = file(path);
         try {
             if (f.exists() && System.currentTimeMillis() - f.lastModified() < TTL) return Sites.readAll(new java.io.FileInputStream(f));
-            String text = Sites.readAll(Warp.openPublic(path.startsWith("http") ? path : BASE + path, 6000, 20000));   // Kitsu passes a full URL
+            String text = Sites.readAll(Warp.openPublic(path.startsWith("http") ? path : BASE + path, 2500, 20000));   // Kitsu passes a full URL. 2.5 s for each of a host's addresses: one of GitHub's four was dead, and 6 s went by before the next
             if (keep) {   // written beside it, then swapped in: a reader never sees half a file
                 File tmp = new File(f.getPath() + ".tmp" + Thread.currentThread().getId());
                 try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(text.getBytes(StandardCharsets.UTF_8)); }
@@ -839,6 +903,9 @@ final class Catalog {
         List<Brand> l = m.get(platform.equals("jhs") ? "dnp" : platform);
         return l == null ? new ArrayList<>() : new ArrayList<>(l);
     }
+
+    /** The brand file is read, or on disk: brands() answers without the network. */
+    static boolean brandsHere() { return brandLists != null || file(COLLECTIONS).exists(); }
 
     /** A platform's brands; empty when it has none or the file is not here yet. A copy on disk answers at once, however old, and a newer one is fetched behind it. */
     static synchronized List<Brand> brands(String platform) {

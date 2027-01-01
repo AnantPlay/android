@@ -28,6 +28,7 @@ public class PlatformActivity extends Home {
         nextPage = null;
         stepCards = 0;
         built++;
+        sections.clear();
         String id = getIntent().getStringExtra("platform"), brand = getIntent().getStringExtra("brand");
         String[] s = Catalog.service(id);
         final int at = built;
@@ -46,19 +47,25 @@ public class PlatformActivity extends Home {
         TextView title = text(s[1], sp(26, 22), TEXT, true);
         title.setPadding(0, 0, 0, dp(6));
         col.addView(title);
-        // Brands arrive a moment later (one small file, kept for 6 hours); a service without any keeps no gap
-        LinearLayout brands = new LinearLayout(this);
-        brands.setOrientation(LinearLayout.VERTICAL);
-        col.addView(brands);
-        Catalog.lane.execute(() -> {
-            List<Catalog.Brand> list = Catalog.brands(id);
-            runOnUiThread(() -> {
-                if (at != built || list.isEmpty()) return;
-                LinearLayout row = row(brands);
-                for (Catalog.Brand b : list)
-                    row.addView(platformTile(b.name, b.color, v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", id).putExtra("brand", b.id))));
+        // Its brands: one small file for all services, mostly read already; else the row's place is kept until it is
+        LinearLayout brands = part(col);
+        java.util.function.Consumer<List<Catalog.Brand>> show = list -> {
+            if (list.isEmpty()) return;
+            LinearLayout row = row(brands);
+            for (Catalog.Brand b : list)
+                row.addView(platformTile(b.name, b.color, v -> startActivity(new Intent(this, PlatformActivity.class).putExtra("platform", id).putExtra("brand", b.id))));
+        };
+        List<Catalog.Brand> now = Catalog.brandsNow(id);
+        if (now != null) show.accept(now);
+        else {
+            android.view.View first = firstCard;
+            if (id.equals("dnp") || id.equals("jhs")) blocks(row(brands), App.tv ? 160 : 124, App.tv ? 64 : 54, 0, 12);   // the service that has them
+            firstCard = first;
+            Catalog.lane.execute(() -> {
+                List<Catalog.Brand> list = Catalog.brands(id);
+                runOnUiThread(() -> { if (at == built) swap(brands, () -> show.accept(list)); });
             });
-        });
+        }
 
         boolean pressed = focusKind;
         if (!id.equals(Catalog.FILMS_ONLY)) kindChips(col, new String[][]{{"movie", App.t(R.string.home_tab_movies)}, {"series", App.t(R.string.title_show)}}, this::build);
@@ -67,14 +74,14 @@ public class PlatformActivity extends Home {
         col.addView(holder);
         String extra = "genre=" + Catalog.PLATFORM + id, type = kind;
         List<Catalog.Title> hit = Catalog.cached(type, extra);
-        if (hit != null && !hit.isEmpty()) platformRows(holder, s[1], hit, id);
-        else {
+        if (hit != null && !hit.isEmpty()) {
+            platformRows(holder, s[1], hit, id);
+            if (Catalog.old(type, extra)) Catalog.rows.execute(() -> Catalog.renew(type, extra));   // for the next time it is opened
+        } else {
             skeleton(row(holder), posterW());
-            App.io.execute(() -> {
-                List<Catalog.Title> list = Catalog.list(type, extra);
-                runOnUiThread(() -> {
-                    if (at != built) return;
-                    holder.removeAllViews();
+            Catalog.rows.execute(() -> {
+                List<Catalog.Title> list = Catalog.renew(type, extra);
+                runOnUiThread(() -> { if (at == built) swap(holder, () -> {
                     if (list == null || list.isEmpty()) {
                         TextView retry = text(App.t(list == null ? R.string.home_catalog_retry : R.string.home_nothing_here), sp(15, 13), TEXT, true);
                         retry.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -87,7 +94,7 @@ public class PlatformActivity extends Home {
                         platformRows(holder, s[1], list, id);
                         if (firstCard != null) focusContent(firstCard);
                     }
-                });
+                }); });
             });
         }
         focusFirst = App.tv && firstCard == null && !skipFocus && !pressed;   // the list is not here yet: it hands the remote over when it is
@@ -166,14 +173,14 @@ public class PlatformActivity extends Home {
             android.view.View v = new android.view.View(this);
             v.setLayoutParams(cardParams(grid.cell, grid.cell * 9 / 16));
             v.setBackground(rounded(CARD, dp(12)));
+            quiet(v, dp(12));
             grid.add(v);
         }
         Catalog.lane.execute(() -> {
             List<Catalog.Brand> all = Catalog.brands(list);
             runOnUiThread(() -> {
                 if (at != built) return;
-                col.removeView(quiet);
-                showSeries(list, all);
+                keepFocus(quiet, () -> { col.removeView(quiet); showSeries(list, all); }, () -> firstCard);
             });
         });
     }
@@ -197,7 +204,7 @@ public class PlatformActivity extends Home {
 
     /** Home's Continue watching, all of it as a grid. */
     void allWatching() {
-        List<History.Entry> all = watching(eventsNow(System.currentTimeMillis() / 1000, null));
+        List<History.Entry> all = watching(liveNow());
         if (all.isEmpty()) { finish(); return; }   // the last one was removed here
         col.addView(heading(App.t(R.string.home_continue_watching)));
         Grid grid = new Grid(col, across(4, 2, 230));
@@ -210,7 +217,7 @@ public class PlatformActivity extends Home {
         if (App.tv && first != null && !skipFocus && !first.requestFocus()) col.post(first::requestFocus);
     }
 
-    /** Rows of tiles. Each has its height from the start and gets its tiles when it is on screen or half a screen from it. */
+    /** Rows of tiles. Each has its height from the start and gets its tiles a little before it is on screen. */
     void seriesGrid(String list, List<Catalog.Brand> some) {
         int cols = across(5, 2, 200);
         boolean top = firstCard == null;   // the page's first rows are there at once
@@ -229,7 +236,7 @@ public class PlatformActivity extends Home {
             };
             // The row the remote was on is there at once too: the same series can sit in Popular and in its kind
             if (top && i < 4 * cols || focusPath != null && focusPath[0] == col.indexOfChild(line)) fill.run();
-            else lazy.add(new Object[]{line, fill});
+            else lazy.add(new Object[]{line, fill, near()});
         }
     }
 
@@ -237,22 +244,19 @@ public class PlatformActivity extends Home {
         TextView title = text("", sp(26, 22), TEXT, true);
         title.setPadding(0, 0, 0, dp(6));
         col.addView(title);
-        Catalog.lane.execute(() -> {
-            Catalog.Brand found = null;
-            for (Catalog.Brand b : Catalog.brands(platform)) if (b.id.equals(brand)) found = b;
-            final Catalog.Brand b = found;
-            runOnUiThread(() -> {
-                if (at != built) return;
-                if (b == null) { col.addView(note(App.t(R.string.home_catalog_offline))); return; }
-                title.setText(b.name);
-                try { title.setTextColor(android.graphics.Color.parseColor(b.color)); } catch (RuntimeException ignored) { }
-                LinearLayout body = new LinearLayout(this);
-                body.setOrientation(LinearLayout.VERTICAL);
-                col.addView(body);
-                showBrand(b, body);
-                if (App.tv && firstCard != null && !skipFocus) focusContent(firstCard);
-            });
-        });
+        java.util.function.Consumer<List<Catalog.Brand>> show = list -> {
+            Catalog.Brand b = null;
+            for (Catalog.Brand x : list) if (x.id.equals(brand)) b = x;
+            if (at != built) return;
+            if (b == null) { col.addView(note(App.t(R.string.home_catalog_offline))); return; }
+            title.setText(b.name);
+            try { title.setTextColor(android.graphics.Color.parseColor(b.color)); } catch (RuntimeException ignored) { }
+            showBrand(b, part(col));
+            if (App.tv && firstCard != null && !skipFocus) focusContent(firstCard);
+        };
+        List<Catalog.Brand> now = Catalog.brandsNow(platform);
+        if (now != null) show.accept(now);
+        else Catalog.lane.execute(() -> { List<Catalog.Brand> list = Catalog.brands(platform); runOnUiThread(() -> show.accept(list)); });
     }
 
     /** All / Movies / Series chips, then the brand's rows for the picked kind. */

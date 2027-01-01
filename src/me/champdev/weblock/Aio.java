@@ -395,22 +395,65 @@ final class Aio {
         }
     }
 
-    /** What titles' own pages said, by IMDb id: {age rating, IMDb rating} ("" = none). Asked once per run. */
+    /** What titles' own pages said, by IMDb id: {age rating, IMDb rating} ("" = none). Asked once per run, and kept for a week (known). */
     static final java.util.Map<String, String[]> pages = new java.util.concurrent.ConcurrentHashMap<>();
-    static final java.util.concurrent.ExecutorService pagePool = java.util.concurrent.Executors.newFixedThreadPool(2);   // two at a time: a public instance
+    static final java.util.concurrent.ExecutorService pagePool = java.util.concurrent.Executors.newFixedThreadPool(8);   // a page takes about a second: a row's 15 in two rounds
+
+    private static android.content.SharedPreferences ages() { return App.app.getSharedPreferences("ages", 0); }
+
+    private static long today() { return System.currentTimeMillis() / 86_400_000L; }
+
+    /** Gives a title the ratings its page had when it was read this week; false when the page has to be asked (details). */
+    static boolean known(Catalog.Title t) {
+        String[] got = pages.get(t.id);
+        if (got == null) {
+            String[] kept = ages().getString(App.region() + ":" + t.id, "").split("\\|", 3);   // day|age|rating
+            if (kept.length < 3 || today() - Long.parseLong(kept[0]) > 7) return false;
+            pages.put(t.id, got = new String[]{kept[1], kept[2]});
+        }
+        apply(t, got);
+        return true;
+    }
+
+    /** The titles of one row whose pages were asked for: shown together when the last one is here, after 2.5 seconds one by one. */
+    private static class Wave { int left; boolean late; final List<Runnable> ready = new ArrayList<>(); }
+    private static final java.util.Map<Object, Wave> waves = new java.util.HashMap<>();   // main thread only
+
+    private static void show(Object row, Wave w) {
+        if (waves.get(row) == w) waves.remove(row);
+        List<Runnable> now = new ArrayList<>(w.ready);
+        w.ready.clear();
+        for (Runnable r : now) r.run();
+    }
 
     /**
      * A tile's details from the title's own page in the setup, for a list that is not the setup's (AnantPlay's own lists, a list
-     * entry without an age rating): its age rating and IMDb rating go into `t`, then `done` runs on the main thread.
+     * entry without an age rating): its age rating and IMDb rating go into `t`, then `done` runs on the main thread, for all of `row` at once.
      */
-    static void details(Catalog.Title t, Runnable done) {
-        String[] known = pages.get(t.id);
-        if (known != null) { apply(t, known); done.run(); return; }
+    static void details(Catalog.Title t, Object row, Runnable done) {
+        if (known(t)) { done.run(); return; }
+        Wave w = waves.get(row);
+        if (w == null) {
+            Wave n = w = new Wave();
+            waves.put(row, n);
+            App.main.postDelayed(() -> { n.late = true; show(row, n); }, 2500);
+        }
+        w.left++;
+        final Wave mine = w;
         pagePool.execute(() -> {
             Catalog.Title full = meta(t.type, t.id);
             String[] got = full == null ? new String[]{"", ""} : new String[]{full.age, full.rating};
             pages.put(t.id, got);
-            App.main.post(() -> { apply(t, got); done.run(); });
+            if (!got[0].isEmpty()) {
+                android.content.SharedPreferences p = ages();
+                android.content.SharedPreferences.Editor e = p.edit();
+                if (p.getAll().size() > 4000) e.clear();   // ponytail: all of them go at once; drop the oldest first if that is ever felt
+                e.putString(App.region() + ":" + t.id, today() + "|" + got[0] + "|" + got[1]).apply();
+            }
+            App.main.post(() -> {
+                mine.ready.add(() -> { apply(t, got); done.run(); });
+                if (--mine.left == 0 || mine.late) show(row, mine);
+            });
         });
     }
 

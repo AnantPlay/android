@@ -64,6 +64,13 @@ public final class Old {
         if (SDK >= 26) v.setDefaultFocusHighlightEnabled(false);
     }
 
+    /** How much of the window the on-screen keyboard has taken from `v`, in pixels (0 before Android 6, which does not say). */
+    static int keyboard(View v) {
+        android.view.WindowInsets in = SDK < 23 ? null : v.getRootWindowInsets();
+        if (in == null) return 0;
+        return SDK >= 30 ? in.getInsets(android.view.WindowInsets.Type.ime()).bottom : Math.max(0, in.getSystemWindowInsetBottom() - in.getStableInsetBottom());
+    }
+
     static void tooltip(View v, CharSequence text) {
         if (SDK >= 26) v.setTooltipText(text);
     }

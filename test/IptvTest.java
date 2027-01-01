@@ -23,6 +23,22 @@ public class IptvTest {
         }
         got += "#" + g;
         want += "#PPss|Uncensored JAV|Uncensored JAV|JAV|Asian|Brazzers||DAHLIA|live|live";
+        // The finished list comes back from disk as it was; not when it was made of something else or is cut short
+        try {
+            java.util.List<Iptv.Channel> all = Iptv.parse("#EXTM3U\n#EXTINF:-1 tvg-id=\"A.in@SD\" tvg-logo=\"http://l/a,b.png\" group-title=\"News;Kids\",Aaj Tak HD\n#EXTVLCOPT:http-referrer=http://r/\nhttp://s/1.m3u8?x=1\n"
+                + "#EXTINF:-1 tvg-id=\"B.uk\",\u0939\u093f\u0928\u094d\u0926\u0940\nhttp://s/2\n", false);
+            all.get(0).langs = new String[]{"Hindi", "English"};
+            all.get(1).adult = true;
+            java.io.StringWriter w = new java.io.StringWriter();
+            Iptv.write(all, "sig 1", w);
+            StringBuilder back = new StringBuilder();
+            for (Iptv.Channel c : Iptv.load(w.toString(), "sig 1"))
+                back.append(String.join("~", c.name, c.logo, c.url, c.ua, c.ref, c.country, c.group, c.source, c.playlist, String.join("+", c.cats), String.join("+", c.langs), "" + c.adult)).append('\n');
+            got += "#" + back + Iptv.load(w.toString(), "sig 2");
+            want += "#Aaj Tak HD~http://l/a,b.png~http://s/1.m3u8?x=1~~http://r/~India~News;Kids~~~News+Kids~Hindi+English~false\n\u0939\u093f\u0928\u094d\u0926\u0940~~http://s/2~~~United Kingdom~~~~Other~~true\nnull";
+            try { Iptv.load(w.toString().substring(0, w.toString().length() - 5), "sig 1"); got += "#read"; } catch (RuntimeException cut) { got += "#cut"; }
+            want += "#cut";
+        } catch (java.io.IOException e) { got += e; }
         System.out.println(got.equals(want) ? "iptv tests passed" : "FAIL got " + got + " want " + want);
         System.exit(got.equals(want) ? 0 : 1);
     }

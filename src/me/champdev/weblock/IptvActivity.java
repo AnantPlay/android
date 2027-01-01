@@ -121,7 +121,7 @@ public class IptvActivity extends Home {
 
             @Override public long getItemId(int i) { return i; }
 
-            @Override public View getView(int i, View v, ViewGroup parent) { View t = channelTile(shown.get(i), v, cell, vod); t.setLayoutParams(new AbsListView.LayoutParams(cell, vod ? cell * 9 / 16 : cell)); return t; }
+            @Override public View getView(int i, View v, ViewGroup parent) { int next = i + 2 * cols; if (next < shown.size()) ready(shown.get(next).logo); View t = channelTile(shown.get(i), v, cell, vod); t.setLayoutParams(new AbsListView.LayoutParams(cell, vod ? cell * 9 / 16 : cell)); return t; }
         };
         list.setAdapter(adapter);
         list.setOnItemClickListener((a, v, i, id) -> {
@@ -129,6 +129,12 @@ public class IptvActivity extends Home {
             Iptv.play(this, shown.get(i), new ArrayList<>(shown));   // the grid as filtered: the player goes through the same channels
         });
         list.setOnItemLongClickListener((a, v, i, id) -> { star(shown.get(i)); return true; });   // a right click too (Home)
+        list.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> a, View v, int i, long id) { roll(v != null && list.hasFocus() ? channelName(v) : null); }
+
+            @Override public void onNothingSelected(android.widget.AdapterView<?> a) { roll(null); }
+        });
+        list.setOnFocusChangeListener((v, has) -> roll(has && list.getSelectedView() != null ? channelName(list.getSelectedView()) : null));
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(withNav(root));
 
@@ -144,6 +150,12 @@ public class IptvActivity extends Home {
             filter.requestFocus();
             getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         } else list.requestFocus();
+    }
+
+    /** The logo of a tile two rows further down, in memory before the tile is made. */
+    void ready(String logo) {
+        String key = logo + "@200";   // as channelTile loads it
+        if (logo.startsWith("http") && images.get(key) == null) startLoad(null, logo, null, 200, key);
     }
 
     @Override void build() {

@@ -118,7 +118,10 @@ public class Home extends Activity {
         sv.addView(col);
         if (Old.SDK >= 23) sv.setOnScrollChangeListener((v, x, y, ox, oy) -> nearEnd());
         else sv.getViewTreeObserver().addOnScrollChangedListener(this::nearEnd);
-        if (App.tv) sv.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> { if (now != null && now != col && inside(now, col)) lastCard = now; });
+        if (App.tv) {
+            sv.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> { if (now != null && now != col && inside(now, col)) lastCard = now; follow(); });
+            col.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> follow());
+        }
         if (!App.tv && tabs()) {
             // Pull down at the top of a tab to load it again
             float[] from = {-1};
@@ -143,19 +146,19 @@ public class Home extends Activity {
         Warp.listeners.add(warpChanged);
 
         // Once per install: an update from a version with built-in sources gets them added (Sources.migrate), then a notice
-        if (!App.prefs.contains("sourcesVersion")) Warp.whenSettled(() -> App.io.execute(() -> { if (Sources.migrate()) runOnUiThread(this::build); }));
+        if (!App.prefs.contains("sourcesVersion")) Warp.whenSettled(() -> App.io.execute(() -> { if (Sources.migrate()) runOnUiThread(this::rebuild); }));
         // The sources (sites, channels, title links) refresh whenever the app starts and they are older than 12 hours
         // (at most once an hour: a list that cannot be fetched stays old, and every screen built on this one would fetch them all again)
         if ((Sources.stale() || Iptv.stale()) && sourcesDue()) Warp.whenSettled(() -> App.io.execute(() -> {
             boolean sources = Sources.stale() && Sources.refresh(null);
             boolean iptv = Iptv.stale() && Iptv.refresh();
-            if (sources || iptv) runOnUiThread(this::build);
+            if (sources || iptv) runOnUiThread(this::rebuild);
         }));
         Warp.whenSettled(() -> App.io.execute(Sources::refreshLinks));
         // Test the channels that were not checked lately (a few at a time, in the background)
         Warp.whenSettled(() -> App.io.execute(Iptv::sweep));
-        // A newer release on GitHub shows as a line on Home
-        if (Update.due()) App.io.execute(() -> { if (Update.check()) runOnUiThread(this::build); });   // GitHub's API is open: no waiting for WARP
+        // A newer release on GitHub shows as a line on Home, the next time Home is drawn: it never pushes the rows down under the viewer
+        if (Update.due()) App.io.execute(Update::check);   // GitHub's API is open: no waiting for WARP
     }
 
     static long sourcesTried = -3_600_000L;   // when the stale lists were last fetched (uptime), so the next screen does not fetch them again
@@ -173,15 +176,100 @@ public class Home extends Activity {
         boolean back = App.tv && (focusKey != null || focusPath != null) && savedTab == tab;   // coming back from a video or a page
         if (navMature != Iptv.adultShown()) refreshNav();   // the 18+ tab was locked when the app left the screen
         skipFocus = back;
-        if (back) {   // the page holds the focus (unseen) while it is redrawn, so it never flashes on the rail's first button
-            col.setFocusable(true);
-            Old.noHighlight(col);
-            col.requestFocus();
-        }
+        if (back) parkFocus();   // so it never flashes on the rail's first button
         build();
         skipFocus = false;
         if (back) restoreFocus(15);
         else if (savedTab == tab && savedScroll > 0) restoreScroll(savedScroll);   // a phone, or a TV whose remote sat on the rail
+        if (getClass() == Home.class && !aheadRead) {
+            aheadRead = true;
+            page.postDelayed(() -> Catalog.rows.execute(Home::readAhead), 3000);   // after Home's own rows
+        }
+    }
+
+    static boolean aheadRead;
+
+    /** Once a run, one after the other: the lists the other tabs open on, so their rows are there when the tab is. */
+    static void readAhead() {
+        Catalog.brands("filmseries");   // the studios and film series: Search and the other tabs draw their rows at once
+        String lang = firstLang();
+        List<String[]> lists = new ArrayList<>();
+        for (String type : new String[]{"movie", "series"}) {
+            lists.add(new String[]{type, lang.isEmpty() ? "genre=" + Catalog.NEW : "rank=new:" + lang});
+            lists.add(new String[]{type, lang.isEmpty() ? "rank=popular:All" : "genre=" + Catalog.LANG + lang});
+        }
+        for (String extra : new String[]{Catalog.NEW_ANIME, Catalog.TOP_ANIME, Catalog.CLASSIC_ANIME, "genre=" + Catalog.POPULAR_ANIME}) lists.add(new String[]{"series", extra});
+        for (String[] l : lists) if (Catalog.cached(l[0], l[1]) == null || Catalog.old(l[0], l[1])) Catalog.renew(l[0], l[1]);
+    }
+
+    /** The page holds the focus (unseen) while it is redrawn. */
+    void parkFocus() {
+        col.setFocusable(true);
+        Old.noHighlight(col);
+        col.requestFocus();
+    }
+
+    /**
+     * TV: `change` takes `old` off the page or empties it. A remote that was on it goes to `to` (asked afterwards), else to the
+     * nearest card, so the ring never vanishes with what it was on.
+     */
+    void keepFocus(View old, Runnable change, java.util.function.Supplier<View> to) {
+        View f = getCurrentFocus();
+        if (inside(firstCard, old) || firstCard == old) firstCard = null;   // the card that comes in its place is the first one
+        if (!App.tv || f == null || f != old && !inside(f, old)) { change.run(); return; }
+        android.view.FocusFinder find = android.view.FocusFinder.getInstance();
+        View down = find.findNextFocus(page, f, View.FOCUS_DOWN), up = find.findNextFocus(page, f, View.FOCUS_UP);
+        parkFocus();
+        change.run();
+        if (getCurrentFocus() == col) for (View v : new View[]{to.get(), down, up, firstCard}) if (v != null && inside(v, col) && v.requestFocus()) break;
+        col.setFocusable(false);
+    }
+
+    /** What `box` holds (loading blocks) makes way for what `fill` adds; a remote on the third block is then on the third card. */
+    void swap(LinearLayout box, Runnable fill) {
+        int at = 0;
+        for (int i = 0; i < box.getChildCount(); i++) if (box.getChildAt(i).hasFocus()) at = i;
+        final int place = at;
+        keepFocus(box, () -> { box.removeAllViews(); fill.run(); }, () -> {
+            View v = box.getChildAt(Math.min(place, box.getChildCount() - 1));
+            return v != null && v.hasFocusable() ? v : box;
+        });
+    }
+
+    View followed;   // TV: the card under the remote, and where it sat in the page when it was last looked at
+    int followedAt;
+
+    /** TV: something above the remote's card came, went or grew. The page moves with it, so the card stays where it was on the screen. */
+    void follow() {
+        View f = getCurrentFocus();
+        if (f == null || f == col || !inside(f, col) || f.getHeight() == 0) { followed = null; return; }
+        Rect r = new Rect(0, 0, f.getWidth(), f.getHeight());
+        page.offsetDescendantRectToMyCoords(f, r);
+        int moved = f == followed ? r.top - followedAt : 0;
+        followed = f;
+        followedAt = r.top;
+        if (moved == 0) return;
+        if (page.getScrollY() > 0) page.scrollBy(0, moved);
+        page.postDelayed(() -> {   // a scroll that was under way ends where it was going before
+            int y = page.getScrollY();
+            if (f == followed && (followedAt < y || followedAt + f.getHeight() > y + page.getHeight())) reveal(f);
+        }, 300);
+    }
+
+    // ---- Sections come in from the top down: one that is here before a section above it waits for that one, 1.5 seconds at most ----
+
+    final List<Runnable[]> sections = new ArrayList<>();   // in page order: {what shows it, null until its list is here}
+
+    Runnable[] section() {
+        Runnable[] s = {null};
+        sections.add(s);
+        return s;
+    }
+
+    void arrived(Runnable[] s, Runnable show) {
+        s[0] = show;
+        while (!sections.isEmpty() && sections.get(0)[0] != null) sections.remove(0)[0].run();
+        if (sections.contains(s)) page.postDelayed(() -> { if (sections.remove(s)) show.run(); }, 1500);
     }
 
     // ---- TV: the remote's place is kept. Coming back to a screen puts it on the card it left from, not on the first button ----
@@ -299,18 +387,16 @@ public class Home extends Activity {
         boolean keep = App.tv && f != null && inside(f, col);
         if (keep) {
             rememberPlace(f);
-            col.setFocusable(true);   // the page holds the focus (unseen) while it is redrawn, as in onResume
-            Old.noHighlight(col);
-            col.requestFocus();
+            parkFocus();
         }
-        skipFocus = keep;
+        skipFocus = keep || App.tv && f != null && f != col;   // on the rail: it stays there
         build();
         skipFocus = false;
         if (keep) restoreFocus(15);
         else page.post(() -> page.scrollTo(0, y));
     }
 
-    // ---- Infinite scroll: the next page of a long list arrives when the page is scrolled to within a screen of its end ----
+    // ---- Infinite scroll: the next page of a long list is asked for three screens before the page's end ----
 
     Runnable nextPage;   // loads it; run once, the page that arrives sets the next one
     boolean focusFirst;  // TV: the remote opens on the first poster when its list arrives
@@ -318,7 +404,7 @@ public class Home extends Activity {
     void nearEnd() {
         View content = page.getChildAt(0);
         Runnable r = nextPage;
-        if (r == null || content == null || page.getScrollY() + 3 * page.getHeight() < content.getBottom()) return;
+        if (r == null || content == null || page.getScrollY() + (App.lowRam() ? 3 : 4) * page.getHeight() < content.getBottom()) return;
         nextPage = null;
         r.run();
     }
@@ -398,7 +484,12 @@ public class Home extends Activity {
                 if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
                     View n = android.view.FocusFinder.getInstance().findNextFocus(zone, f, k == android.view.KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
                     if (n != null) n.requestFocus();
-                    else if (zone == page) page.arrowScroll(k == android.view.KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);   // text past the last card
+                    else if (zone == page) {   // text past the last card: half a screen on, but the card with the ring stays in sight
+                        Rect r = new Rect(0, 0, f.getWidth(), f.getHeight());
+                        page.offsetDescendantRectToMyCoords(f, r);
+                        int y = page.getScrollY(), h = page.getHeight();
+                        page.smoothScrollBy(0, k == android.view.KeyEvent.KEYCODE_DPAD_UP ? -Math.max(0, Math.min(h / 2, y + h - r.bottom - slack)) : Math.max(0, Math.min(h / 2, r.top - slack - y)));
+                    }
                 }
                 return true;
             }
@@ -440,7 +531,7 @@ public class Home extends Activity {
             if (t == 5) Iptv.refresh();
             else if (t == 6) { Iptv.refresh(); Sources.refresh(Sources.SITES); }
             else Sources.refresh(Sources.SITES);
-            runOnUiThread(() -> { refreshing = false; if (tab == t) build(); });
+            runOnUiThread(() -> { refreshing = false; if (tab == t) rebuild(); });
         });
     }
 
@@ -488,6 +579,7 @@ public class Home extends Activity {
         heroShows.clear();
         heroItems.clear();
         built++;
+        sections.clear();
         cardW = App.tv ? 220 : 156;   // a site grid on another tab resizes the shared card width
         cardH = App.tv ? 92 : 62;
         if (tab == MATURE && !Iptv.adultShown()) tab = 0;   // locked: an adult site's home button or a lock lands on Home, never on 18+
@@ -513,18 +605,14 @@ public class Home extends Activity {
 
     void buildHome() {
         if (!App.lowRam()) {   // a box with little memory: no big rotating picture
-            heroBox = new FrameLayout(this);   // filled by the first poster row that has titles
-            heroBox.setVisibility(View.GONE);
+            heroBox = new FrameLayout(this);   // its room is there from the start (quietHero); the first list that has titles fills it
+            quietHero();
             col.addView(heroBox);
         }
         if (!Update.available().isEmpty()) col.addView(updateLine(Update.available()));
 
         // sports on right now come first, the biggest 15 (all of them are on the Sports tab)
-        long now = System.currentTimeMillis() / 1000;
-        List<Events.Event> live = eventsNow(now, null);
-        eventRow(App.t(R.string.home_live_now), Events.top(live, 15), now);
-
-        watchingRow(watching(live));
+        watchingRow(watching(eventRows(false)));
 
         List<Sites.Site> favs = Sites.favorites();
         if (!favs.isEmpty()) {   // only once something is marked (Add a site is also in Settings, Sites)
@@ -602,20 +690,30 @@ public class Home extends Activity {
     /** The picture's titles are the world's most popular films and series (not the viewer's country's): from disk at once, else when the catalog answers. */
     void loadHero() {
         final int id = built;
+        final int[] out = {2};   // the lists still to come
         for (String type : new String[]{"movie", "series"}) {
             boolean film = type.equals("movie");
             List<Catalog.Title> hit = Catalog.cached(type, "");
-            if (hit != null && !hit.isEmpty()) { addHero(hit, film); continue; }
-            App.io.execute(() -> {
-                List<Catalog.Title> list = Catalog.list(type, "");
-                runOnUiThread(() -> { if (id == built && list != null) addHero(list, film); });
+            if (hit != null && !hit.isEmpty()) {
+                out[0]--;
+                addHero(hit, film);
+                if (Catalog.old(type, "")) Catalog.rows.execute(() -> Catalog.renew(type, ""));   // for the next time Home is drawn
+                continue;
+            }
+            Catalog.rows.execute(() -> {
+                List<Catalog.Title> list = Catalog.renew(type, "");
+                runOnUiThread(() -> {
+                    if (id != built) return;
+                    if (list != null) addHero(list, film);
+                    if (--out[0] == 0 && heroItems.isEmpty() && heroBox != null) heroBox.setVisibility(View.GONE);   // no list at all: no picture, no room for it
+                });
             });
         }
     }
 
     /**
      * The top films and the top series feed the picture, taken in turns, five in all. It opens on the first one
-     * as soon as that has a picture; the rest join the rotation as their rows arrive. Shown once its picture is here.
+     * at once, its words before its picture; the rest join the rotation as their lists arrive.
      */
     void addHero(List<Catalog.Title> list, boolean film) {
         if (heroBox == null) return;
@@ -630,7 +728,8 @@ public class Home extends Activity {
             if (i < heroShows.size() && heroItems.size() < 5) heroItems.add(heroShows.get(i));
         }
         if (heroItems.isEmpty()) return;
-        if (heroBox.getChildCount() == 0) {
+        if (heroImg == null && heroPending == null) {
+            heroBox.removeAllViews();   // the quiet blocks
             buildHero();
             showHero(0);
             col.removeCallbacks(heroTick);
@@ -640,13 +739,30 @@ public class Home extends Activity {
         }
     }
 
+    /** The opening picture's room before its list is here: as high as it will be, with quiet blocks where the words and the button go. */
+    void quietHero() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(205, 200));
+        lp.setMargins(-side, -col.getPaddingTop(), -side, 0);   // edge to edge, up to the bar
+        heroBox.setLayoutParams(lp);
+        heroBox.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{CARD, BG}));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(side, 0, side, u(10, 8));
+        int[][] blocks = {{u(260, 180), u(30, 24)}, {u(360, 240), u(14, 12)}, {u(46, 42), u(46, 42)}};   // the name, the line under it, the play button
+        for (int[] b : blocks) {
+            View v = new View(this);
+            v.setBackground(rounded(CARD_HI, b[0] == b[1] ? b[0] / 2 : dp(6)));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(b[0], b[1]);
+            p.topMargin = u(12, 10);
+            words.addView(v, p);
+        }
+        heroBox.addView(words, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
     /** The frame of the picture: band, fades, the words, the play button and the dots. What is in them is showHero's. */
     void buildHero() {
         FrameLayout box = heroBox;
         int heroH = u(205, 200);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, heroH);
-        lp.setMargins(-side, -col.getPaddingTop(), -side, 0);   // edge to edge, up to the bar
-        box.setLayoutParams(lp);
         // A wide screen is much wider than the picture (16:9): filling the band cropped most of it away. There the picture keeps its own
         // shape on the right, the words sit on the page's colour on the left and the picture's left edge melts into it.
         boolean wide = getResources().getDisplayMetrics().widthPixels > heroH * 2.4f;
@@ -762,20 +878,22 @@ public class Home extends Activity {
         if (old != null) next.setAlpha(0f);
         heroPending = next;
         box.addView(next, old == null ? 0 : box.indexOfChild(old) + 1, new FrameLayout.LayoutParams(heroPicW, -1, Gravity.END));
-        // shown once the picture is here (from memory at once): an empty band would only push the page down
+        if (old == null) {   // the first one: its words do not wait for its picture
+            heroAt = i;
+            words(t);
+        }
         View arrived = new View(this) {
             @Override public void setVisibility(int v) {
                 if (heroPending != next) return;
                 heroPending = null;
-                box.setVisibility(View.VISIBLE);
                 heroImg = next;
+                if (old == null) { next.setAlpha(0f); next.animate().alpha(1f).setDuration(300).start(); return; }
                 heroAt = i;
-                if (old == null) { words(t); return; }
                 next.animate().alpha(1f).setDuration(600).withEndAction(() -> box.removeView(old)).start();
                 heroInfo.animate().alpha(0f).setDuration(220).withEndAction(() -> { words(t); heroInfo.animate().alpha(1f).setDuration(380).start(); }).start();
             }
         };
-        // loaded at once, not when "near the screen": the box is hidden until this very picture is here
+        // loaded at once, not when "near the screen"
         String key = art + "@1280";
         next.setTag(key);
         Bitmap hit = images.get(key);
@@ -795,6 +913,7 @@ public class Home extends Activity {
             heroAbout.setVisibility(t.overview.isEmpty() ? View.GONE : View.VISIBLE);
         }
         heroPlay.setContentDescription(t.name);
+        if (!App.lowRam()) Catalog.rows.execute(() -> Catalog.details(t.type, t.id));   // its page opens with everything in place
         drawDots();
     }
 
@@ -959,7 +1078,13 @@ public class Home extends Activity {
 
     /** TV: logo, Search, the tabs, and at the foot WARP's state and Settings, down the left edge of every tab. */
     View rail() {
-        LinearLayout r = new LinearLayout(this);
+        LinearLayout r = new LinearLayout(this) {
+            /** The on-screen keyboard shortens the page, not the rail (its tabs were squeezed into what was left): it lies over the rail's foot. */
+            @Override protected void onMeasure(int w, int h) {
+                int now = MeasureSpec.getSize(h), full = getResources().getDisplayMetrics().heightPixels;   // a window the keyboard did not shorten stays as it is
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.max(now, Math.min(full, now + Old.keyboard(this))), MeasureSpec.EXACTLY));
+            }
+        };
         r.setOrientation(LinearLayout.VERTICAL);
         r.setGravity(Gravity.CENTER_HORIZONTAL);
         r.setPadding(dp(7), dp(8), dp(7), dp(6));
@@ -1127,6 +1252,7 @@ public class Home extends Activity {
         label.setPadding(0, dp(10), 0, 0);
         label.setGravity(Gravity.CENTER);
         tile.addView(label);
+        quiet(tile, dp(10));
         return tile;
     }
 
@@ -1183,21 +1309,38 @@ public class Home extends Activity {
         final int id = built;
         boolean local = !only.isEmpty() || extra.startsWith("local=") || extra.startsWith("rank=") || extra.startsWith(Aio.ROW) || extra.equals(Catalog.CLASSIC_ANIME) || extra.equals(Catalog.KIDS_NEW);   // a bonus row: gone when its source is down, no error line
         List<Catalog.Title> hit = ofGenre(Catalog.cached(type, extra), only);
-        if (hit != null && !(local && hit.isEmpty())) { fillPosters(row, head, hit, extra, moreTab); return; }
+        if (hit != null && !(local && hit.isEmpty())) {
+            fillPosters(row, head, hit, extra, moreTab);
+            // last time's list is on screen; today's takes its place when it is here, unless the remote is on the row or nothing in it changed
+            if (Catalog.old(type, extra)) whenNear((View) row.getParent(), () -> Catalog.rows.execute(() -> {
+                List<Catalog.Title> list = ofGenre(Catalog.renew(type, extra), only);
+                runOnUiThread(() -> {
+                    if (id != built || list == null || list.isEmpty() || row.hasFocus() || ids(list).equals(ids(hit))) return;
+                    swap(row, () -> fillPosters(row, head, list, extra, moreTab));
+                });
+            }));
+            return;
+        }
         skeleton(row, posterW());
-        whenNear((View) row.getParent(), () -> App.io.execute(() -> {
-            List<Catalog.Title> list = ofGenre(Catalog.list(type, extra), only);
-            runOnUiThread(() -> {
-                if (id != built) return;
-                row.removeAllViews();
+        Runnable[] turn = section();
+        whenNear((View) row.getParent(), () -> Catalog.rows.execute(() -> {
+            List<Catalog.Title> list = ofGenre(Catalog.renew(type, extra), only);
+            runOnUiThread(() -> arrived(turn, () -> { if (id == built) swap(row, () -> {
                 if (list != null && !list.isEmpty()) fillPosters(row, head, list, extra, moreTab);
                 else if (local) {
                     col.removeView(h);
                     col.removeView((View) row.getParent());
                 }
                 else { row.addView(note(App.t(R.string.home_catalog_offline))); App.checkConnection(); }
-            });
+            }); }));
         }));
+    }
+
+    /** The titles a row shows, as one text: whether a newer list changes it. */
+    static String ids(List<Catalog.Title> list) {
+        StringBuilder s = new StringBuilder();
+        for (Catalog.Title t : list.subList(0, Math.min(rowMax(), list.size()))) s.append(t.id).append(' ');
+        return s.toString();
     }
 
     /**
@@ -1264,15 +1407,11 @@ public class Home extends Activity {
         LinearLayout row = row();
         List<String[]> now = brandTiles(list, only, false);
         if (now != null) { fillBrands(h, row, list, only == null, now); return; }
-        // The first start: the row keeps its place with quiet tiles, the first of them holds the remote until the real ones are here
+        // The first start: the row keeps its place with quiet tiles, which hold the remote until the real ones are here
         boolean wide = list.endsWith("series") && !App.lowRam();
-        for (int i = 0; i < 8; i++) {
-            View v = new View(this);
-            v.setLayoutParams(wide ? cardParams(SERIES_W, SERIES_H) : cardParams(App.tv ? 160 : 124, App.tv ? 64 : 54));
-            v.setBackground(rounded(CARD, dp(12)));
-            if (i == 0 && App.tv) focusable(v, dp(12));
-            row.addView(v);
-        }
+        View first = firstCard;
+        blocks(row, wide ? SERIES_W : App.tv ? 160 : 124, wide ? SERIES_H : App.tv ? 64 : 54, 0, 12);
+        firstCard = first;   // the remote never opens on this row
         final int id = built;
         Catalog.lane.execute(() -> {
             List<String[]> tiles = brandTiles(list, only, true);
@@ -1292,9 +1431,11 @@ public class Home extends Activity {
     }
 
     void fillBrands(View head, LinearLayout row, String list, boolean whole, List<String[]> tiles) {
-        if (tiles.isEmpty()) { col.removeView(head); col.removeView((View) row.getParent()); return; }
-        int quiet = row.getChildCount();
-        boolean held = row.hasFocus();
+        if (tiles.isEmpty()) { swap(row, () -> { col.removeView(head); col.removeView((View) row.getParent()); }); return; }
+        swap(row, () -> addBrands(row, list, whole, tiles));
+    }
+
+    void addBrands(LinearLayout row, String list, boolean whole, List<String[]> tiles) {
         boolean more = whole && list.endsWith("series") && tiles.size() > rowMax();   // the film series: the first ones, then More opens all as a grid
         for (String[] t : more ? tiles.subList(0, rowMax()) : tiles) row.addView(brandTile(t));
         if (more) {
@@ -1302,8 +1443,6 @@ public class Home extends Activity {
             all.setLayoutParams(cardParams(SERIES_W, App.lowRam() ? App.tv ? 64 : 54 : SERIES_H));
             row.addView(all);
         }
-        if (held) row.getChildAt(quiet).requestFocus();
-        row.removeViews(0, quiet);
     }
 
     /** A brand's tile ({list, brand, name, color, picture}): its picture when it has one, else its name in its color. */
@@ -1334,6 +1473,7 @@ public class Home extends Activity {
         t.setContentDescription(name);
         t.setTag("platform:" + name);
         focusable(t, dp(12));
+        rolls(t, label);
         t.setOnClickListener(click);
         return t;
     }
@@ -1357,16 +1497,39 @@ public class Home extends Activity {
         return t;
     }
 
-    /** Quiet blocks where a row's posters will be, so the page does not jump when they arrive. */
+    /** Quiet blocks where a row's posters will be, so the page does not jump when they arrive. On a TV they take the remote: it skipped the row, or was lost, while they stood there. */
     void skeleton(LinearLayout row, int w) {
+        blocks(row, w, w * 3 / 2, u(40, 37), 10);   // with the caption's room
+    }
+
+    /** Loading blocks in a row whose list is on its way, as big as its cards will be, so nothing under it moves when they come. */
+    void blocks(LinearLayout row, int w, int h, int under, int radius) {
         for (int i = 0; i < 8; i++) {
             View v = new View(this);
-            LinearLayout.LayoutParams lp = cardParams(w, w * 3 / 2);
-            lp.bottomMargin = u(40, 36);   // the caption's room
+            LinearLayout.LayoutParams lp = cardParams(w, h);
+            lp.bottomMargin = under;
             v.setLayoutParams(lp);
-            v.setBackground(rounded(CARD, dp(10)));
+            v.setBackground(rounded(CARD, dp(radius)));
+            quiet(v, dp(radius));
             row.addView(v);
         }
+    }
+
+    /** A part of the page that is drawn on its own. */
+    LinearLayout part(LinearLayout into) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setClipChildren(false);
+        into.addView(box);
+        return box;
+    }
+
+    /** A loading block: on a TV the remote can stand on it until its card is here (swap, keepFocus). */
+    void quiet(View v, int radius) {
+        if (!App.tv) return;
+        focusable(v, radius);
+        v.setContentDescription(App.t(R.string.home_loading));
+        if (firstCard == null) firstCard = v;
     }
 
     /** `extra` "genre=X": More opens the tab on that genre chip. moreTab -1: no More (the row is on that tab already). */
@@ -1508,11 +1671,11 @@ public class Home extends Activity {
         for (LinearLayout l : new LinearLayout[]{top, low}) { l.setOrientation(LinearLayout.VERTICAL); l.setClipChildren(false); }
         col.addView(top);
         skeleton(row(top), posterW());
-        if (Iptv.ready()) {
+        channelPart(App.t(R.string.player_channels), box -> {
             String region = App.region(), own = region.isEmpty() ? "" : Iptv.country(region.toLowerCase(java.util.Locale.ROOT));
-            channelRow(App.t(R.string.player_channels), Iptv.list("kids", own), across(6, 3, 150), "kids", 0, v ->   // More: the IPTV page on Kids, where the category and language chips change it
+            channelRow(box, App.t(R.string.player_channels), Iptv.list("kids", own), across(6, 3, 150), "kids", 0, v ->   // More: the IPTV page on Kids, where the category and language chips change it
                 startActivity(new Intent(this, IptvActivity.class).putExtra("type", "live").putExtra("key", own).putExtra("title", App.t(R.string.home_tab_iptv)).putExtra("cat", "Kids")));
-        } else App.io.execute(() -> { boolean any = !Iptv.all().isEmpty(); runOnUiThread(() -> { if (any && id == built && !isFinishing()) build(); }); });
+        });
         brandRow(App.t(R.string.home_studios), "", "studios", KIDS);
         brandRow(App.t(R.string.home_film_series), "", "kidseries", null);
         col.addView(low);
@@ -1521,23 +1684,24 @@ public class Home extends Activity {
             List<Catalog.Brand> file = Catalog.brands("kidstab");
             runOnUiThread(() -> {
                 if (id != built) return;
-                top.removeAllViews();
-                if (file.isEmpty()) { top.addView(note(App.t(R.string.home_catalog_offline))); return; }
-                Catalog.Brand b = file.get(0);
-                String films = App.t(R.string.home_tab_movies), shows = App.t(R.string.home_tab_tv);
-                firstCard = null;   // the remote opens on New, not on the channel row that was here before it
-                kidsRow(top, b, R.string.home_new, films, "movie", "new");
-                kidsRow(top, b, R.string.home_new, shows, "series", "new");
-                kidsRow(top, b, R.string.home_popular, films, "movie", "popular");
-                kidsRow(top, b, R.string.home_popular, shows, "series", "popular");
-                kidsRow(low, b, R.string.home_top_rated, films, "movie", "rated");
-                kidsRow(low, b, R.string.home_top_rated, shows, "series", "rated");
-                low.addView(heading(App.t(R.string.home_all), films));
-                LinearLayout holder = new LinearLayout(this);
-                holder.setOrientation(LinearLayout.VERTICAL);
-                low.addView(holder);
-                if (firstCard != null) focusContent(firstCard);
-                loadPage("movie", Catalog.BRAND + b.id + "/movie", 0, holder, new Grid(holder, posterCols()), id);
+                swap(top, () -> {
+                    if (file.isEmpty()) { top.addView(note(App.t(R.string.home_catalog_offline))); return; }
+                    Catalog.Brand b = file.get(0);
+                    String films = App.t(R.string.home_tab_movies), shows = App.t(R.string.home_tab_tv);
+                    firstCard = null;   // the remote opens on New, not on the channel row that was here before it
+                    kidsRow(top, b, R.string.home_new, films, "movie", "new");
+                    kidsRow(top, b, R.string.home_new, shows, "series", "new");
+                    kidsRow(top, b, R.string.home_popular, films, "movie", "popular");
+                    kidsRow(top, b, R.string.home_popular, shows, "series", "popular");
+                    kidsRow(low, b, R.string.home_top_rated, films, "movie", "rated");
+                    kidsRow(low, b, R.string.home_top_rated, shows, "series", "rated");
+                    low.addView(heading(App.t(R.string.home_all), films));
+                    LinearLayout holder = new LinearLayout(this);
+                    holder.setOrientation(LinearLayout.VERTICAL);
+                    low.addView(holder);
+                    if (firstCard != null) focusContent(firstCard);
+                    loadPage("movie", Catalog.BRAND + b.id + "/movie", 0, holder, new Grid(holder, posterCols()), id);
+                });
             });
         });
     }
@@ -1635,14 +1799,19 @@ public class Home extends Activity {
         String extra = genre.startsWith(Aio.ROW) || genre.startsWith(Catalog.BRAND) ? genre + (skip == 0 ? "" : "&skip=" + skip)   // the setup's own list, a brand's whole list
             : (genre.isEmpty() ? "" : "genre=" + genre) + (genre.isEmpty() || skip == 0 ? "" : "&") + (skip == 0 ? "" : "skip=" + skip);
         List<Catalog.Title> hit = Catalog.cached(type, extra);
-        if (hit != null) { showPage(type, genre, skip, holder, grid, id, hit); return; }
+        if (hit != null) {
+            showPage(type, genre, skip, holder, grid, id, hit);
+            if (Catalog.old(type, extra)) Catalog.rows.execute(() -> Catalog.renew(type, extra));   // for the next time it is opened: a grid does not change under the remote
+            return;
+        }
         View loading = loadingTile(grid);   // a tile at the end of the grid while the page is on its way
         grid.add(loading);
-        App.io.execute(() -> {
-            List<Catalog.Title> list = Catalog.list(type, extra);
-            runOnUiThread(() -> {
-                if (id != built) return;
+        Runnable[] turn = section();
+        Catalog.rows.execute(() -> {
+            List<Catalog.Title> list = Catalog.renew(type, extra);
+            runOnUiThread(() -> arrived(turn, () -> { if (id == built) keepFocus(loading, () -> {
                 grid.remove(loading);
+                grid.first = null;
                 if (list == null && genre.startsWith(Catalog.LANG) && !langs.containsKey(tab) && !localDown) {
                     localDown = true;   // the default list is down: every language's list instead of an error on the tab's first screen
                     build();
@@ -1655,9 +1824,10 @@ public class Home extends Activity {
                     focusable(retry, dp(14));
                     retry.setOnClickListener(v -> { holder.removeView(retry); loadPage(type, genre, skip, holder, grid, id); });
                     holder.addView(retry);
+                    grid.first = retry;
                     focusContent(retry);
                 } else showPage(type, genre, skip, holder, grid, id, list);
-            });
+            }, () -> grid.first); }));
         });
     }
 
@@ -1689,14 +1859,9 @@ public class Home extends Activity {
     void sportsTab() {
         sourcesNote(Sources.SITES);
         // What is on: events live now and the next ones today (the events sources), then the sports channels of your playlists
-        long now = System.currentTimeMillis() / 1000;
-        List<Events.Event> next = new ArrayList<>(), live = eventsNow(now, next);
-        // Live: your country's sports and the biggest games first. Coming up: the 15 biggest of the next 12 hours, in the order they start
-        next = Events.top(next, 15);
-        next.sort((a, b) -> Long.compare(a.start, b.start));
-        eventRow(App.t(R.string.home_live_now), Events.top(live, 30), now);
-        eventRow(App.t(R.string.home_coming_up), next, now);
+        eventRows(true);
         String channels = App.t(R.string.home_sports_channels);
+        channelPart(channels, box -> {
         // channels that played for you first, then your country's, then the rest in the list's own order (the sort is stable)
         List<Iptv.Channel> sports = new ArrayList<>(Iptv.list("cat", "Sports"));
         String region = App.region().isEmpty() ? java.util.Locale.getDefault().getCountry() : App.region();
@@ -1705,7 +1870,8 @@ public class Home extends Activity {
         for (Iptv.Channel c : Iptv.working()) played.add(c.url);
         java.util.function.ToIntFunction<Iptv.Channel> rank = c -> (played.contains(c.url) ? 0 : 2) + (c.country.equals(home) ? 0 : 1);
         sports.sort(java.util.Comparator.comparingInt(rank));
-        channelRow(channels, sports, across(6, 3, 150), "cat", 14, v -> openIptv("cat", "Sports", channels, false));
+        channelRow(box, channels, sports, across(6, 3, 150), "cat", 14, v -> openIptv("cat", "Sports", channels, false));
+        });
         List<Runnable> adds = new ArrayList<>();   // the site cards 30 at a time as the end of the page comes near (all at once stalled the tab)
         for (String cat : new String[]{Cats.SPORTS, Cats.LIVE}) {
             List<Sites.Site> sites = Sites.load().get(cat);
@@ -1717,29 +1883,75 @@ public class Home extends Activity {
         inBatches(adds, 30, built);
     }
 
+    static boolean eventsBusy;     // the events lists are being downloaded (main thread)
+    static Runnable eventsHere;    // draws them on the screen that waits for them
+
     /**
-     * The events on right now; those starting in the next 12 hours go into `later` when given. The lists are downloaded again when
-     * they are 15 minutes old (the open tab is redrawn if they changed); what is live is worked out from the clock at every draw.
+     * Live now, and with `later` (the Sports tab) Coming up. The lists are downloaded again when they are 15 minutes old: a row with nothing
+     * yet keeps its place with loading blocks, and the new lists are drawn in the same place. What is live goes by the clock at every draw.
      */
-    List<Events.Event> eventsNow(long now, List<Events.Event> later) {
-        int at = tab;
-        if (Sources.eventsDue()) Warp.whenSettled(() -> App.io.execute(() -> {
-            Sources.offerEvents();
-            boolean changed = Sources.refresh(Sources.EVENTS);
-            runOnUiThread(() -> { if (changed && tab == at && !isFinishing()) build(); });
-        }));
-        List<Events.Event> live = new ArrayList<>();
+    List<Events.Event> eventRows(boolean later) {
+        if (Sources.eventsDue()) {
+            eventsBusy = true;
+            Warp.whenSettled(() -> App.io.execute(() -> {
+                try {
+                    Sources.offerEvents();
+                    Sources.refresh(Sources.EVENTS);
+                } finally {
+                    App.main.post(() -> {
+                        eventsBusy = false;
+                        Runnable show = eventsHere;
+                        eventsHere = null;
+                        if (show != null) show.run();
+                    });
+                }
+            }));
+        }
+        LinearLayout box = part(col);
+        final int id = built;
+        if (eventsBusy) eventsHere = () -> {
+            if (id != built || isFinishing()) return;
+            View f = getCurrentFocus();
+            String on = f != null && inside(f, box) && f.getTag() instanceof String ? (String) f.getTag() : null;   // the remote stays on its match
+            keepFocus(box, () -> { box.removeAllViews(); drawEvents(box, later, true); }, () -> { View v = on == null ? null : keyed(box, on); return v == null ? box : v; });
+        };
+        return drawEvents(box, later, false);
+    }
+
+    static List<Events.Event> liveNow() {
+        List<Events.Event> live = Sources.events();
+        live.removeIf(e -> e.start > System.currentTimeMillis() / 1000);
+        return live;
+    }
+
+    /** `came`: the lists were waited for, so a row that is still empty says so and keeps its place. Returns what is live. */
+    List<Events.Event> drawEvents(LinearLayout box, boolean later, boolean came) {
+        long now = System.currentTimeMillis() / 1000;
+        List<Events.Event> live = new ArrayList<>(), next = new ArrayList<>();
         for (Events.Event e : Sources.events()) {
             if (e.start <= now) live.add(e);
-            else if (later != null && e.start < now + 12 * 3600) later.add(e);
+            else if (e.start < now + 12 * 3600) next.add(e);
+        }
+        // Live: your country's sports and the biggest games first. Coming up: the 15 biggest of the next 12 hours, in the order they start
+        eventRow(box, App.t(R.string.home_live_now), Events.top(live, later ? 30 : 15), now, came);
+        if (later) {
+            next = Events.top(next, 15);
+            next.sort((a, b) -> Long.compare(a.start, b.start));
+            eventRow(box, App.t(R.string.home_coming_up), next, now, came);
         }
         return live;
     }
 
-    void eventRow(String title, List<Events.Event> list, long now) {
-        if (list.isEmpty()) return;
-        col.addView(heading(title, String.valueOf(list.size())));
-        LinearLayout r = row();
+    void eventRow(LinearLayout into, String title, List<Events.Event> list, long now, boolean came) {
+        if (list.isEmpty() && !eventsBusy && !came) return;
+        into.addView(heading(title, list.isEmpty() ? "" : String.valueOf(list.size())));
+        LinearLayout r = row(into);
+        if (list.isEmpty() && !came) blocks(r, App.tv ? 250 : 216, App.tv ? 108 : 100, 0, 14);
+        else if (list.isEmpty()) {
+            TextView none = text(App.t(R.string.home_nothing_here), sp(14, 13), MUTED, false);
+            none.setGravity(Gravity.CENTER_VERTICAL);
+            r.addView(none, cardParams(App.tv ? 250 : 216, App.tv ? 108 : 100));
+        }
         // ponytail: a busy afternoon has 40 games on at once and the row shows the 30 biggest; a sport filter when that is not enough
         for (Events.Event e : list) r.addView(eventCard(e, now));
     }
@@ -1777,18 +1989,21 @@ public class Home extends Activity {
         card.setLayoutParams(cardParams(App.tv ? 250 : 216, App.tv ? 108 : 100));
         card.setTag("event:" + e.title);
         focusable(card, dp(14));
+        rolls(card, name);
         if (firstCard == null) firstCard = card;
         card.setOnClickListener(v -> {
-            if (e.links.size() == 1) { openEvent(e.links.get(0)); return; }
+            if (e.links.size() == 1) { openEvent(e, e.links.get(0)); return; }
             String[] names = new String[e.links.size()];
             for (int i = 0; i < names.length; i++) names[i] = e.links.get(i)[0];
-            new AlertDialog.Builder(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e.links.get(i))).show();
+            new AlertDialog.Builder(this).setTitle(e.title).setItems(names, (d, i) -> openEvent(e, e.links.get(i))).show();
         });
         return card;
     }
 
-    void openEvent(String[] link) {
-        startActivity(WebActivity.open(this, link[0], WebActivity.originOf(link[1]) + "/", link[1]).putExtra("live", true));   // a match: not Continue watching
+    void openEvent(Events.Event e, String[] link) {
+        boolean on = e.start - 600 < System.currentTimeMillis() / 1000;   // on, or about to be: behind the loading screen until it plays; a later one shows its page
+        startActivity(WebActivity.open(this, link[0], WebActivity.originOf(link[1]) + "/", link[1]).putExtra("name", e.title).putExtra("play", on)
+            .putExtra("live", true));   // a match: not Continue watching
     }
 
     /** The channels hidden as offline: Restore all, or one of them. A restored channel is never hidden again. */
@@ -1813,9 +2028,23 @@ public class Home extends Activity {
     boolean channelsReady() {
         if (Iptv.ready()) return true;
         col.addView(note(App.t(R.string.home_loading_channels)));
-        final int t = tab;
-        App.io.execute(() -> { Iptv.all(); runOnUiThread(() -> { if (tab == t && !isFinishing()) build(); }); });
+        int size = squareDp(across(6, 3, 150));
+        for (int i = 0; i < 3; i++) { col.addView(heading(" ")); blocks(row(), size, size, 0, 14); }
+        final int id = built;
+        App.io.execute(() -> { Iptv.all(); runOnUiThread(() -> { if (id == built && !isFinishing()) rebuild(); }); });
         return false;
+    }
+
+    /** One row of channels on another tab: it keeps its place with loading blocks while the channel lists are parsed. */
+    void channelPart(String title, java.util.function.Consumer<LinearLayout> draw) {
+        LinearLayout box = part(col);
+        if (Iptv.ready()) { draw.accept(box); return; }
+        if (Sources.added(Sources.PLAYLIST).isEmpty() && Iptv.mine().isEmpty()) return;
+        int size = squareDp(across(6, 3, 150));
+        box.addView(heading(title));
+        blocks(row(box), size, size, 0, 14);
+        final int id = built;
+        App.io.execute(() -> { Iptv.all(); runOnUiThread(() -> { if (id == built && !isFinishing()) swap(box, () -> draw.accept(box)); }); });
     }
 
     static boolean iptvRefreshTried;   // the IPTV tab fetched the lists itself once this app open (pull down and Settings still can)
@@ -1849,7 +2078,7 @@ public class Home extends Activity {
                 iptvRefreshTried = true;
                 Warp.whenSettled(() -> App.io.execute(() -> {
                     boolean ok = Iptv.refresh();
-                    runOnUiThread(() -> { if (ok && tab == IPTV) build(); });
+                    runOnUiThread(() -> { if (ok && tab == IPTV) rebuild(); });
                 }));
             }
             return;
@@ -2161,9 +2390,13 @@ public class Home extends Activity {
 
     /** A row of channel tiles under its name and count. The All tile shows from `allFrom` channels up (0: always), when there is somewhere to go. */
     void channelRow(String title, List<Iptv.Channel> list, int cols, String kind, int allFrom, View.OnClickListener all) {
+        channelRow(col, title, list, cols, kind, allFrom, all);
+    }
+
+    void channelRow(LinearLayout into, String title, List<Iptv.Channel> list, int cols, String kind, int allFrom, View.OnClickListener all) {
         if (list.isEmpty()) return;
-        col.addView(heading(title, String.valueOf(list.size())));
-        LinearLayout r = row();
+        into.addView(heading(title, String.valueOf(list.size())));
+        LinearLayout r = row(into);
         for (Iptv.Channel c : list.subList(0, Math.min(kind.equals("history") ? list.size() : 14, list.size()))) r.addView(channelCard(c, cols, kind, kind.equals("history") ? null : list));
         if (all == null || list.size() <= allFrom) return;
         TextView more = text(kind.equals("kids") ? App.t(R.string.home_more_arrow) : App.t(R.string.home_all_count, list.size()), sp(14, 13), TEXT, true);
@@ -2221,7 +2454,7 @@ public class Home extends Activity {
         if (adds.size() <= batch) return;
         View end = new View(this);
         col.addView(end, new LinearLayout.LayoutParams(-1, 1));
-        whenNear(end, () -> { col.removeView(end); if (id == built) inBatches(adds.subList(batch, adds.size()), batch, id); });
+        whenNear(end, near(), () -> { col.removeView(end); if (id == built) inBatches(adds.subList(batch, adds.size()), batch, id); });
     }
 
     View groupCard(int w, String icon, String label, int n, String type, String key) {
@@ -2238,6 +2471,7 @@ public class Home extends Activity {
         card.addView(text(String.valueOf(n), sp(12, 11), MUTED, false));
         card.setBackground(rounded(CARD, dp(12)));
         focusable(card, dp(12));
+        rolls(card, name);
         card.setTag("g" + type + key);
         if (firstCard == null) firstCard = card;
         card.setOnClickListener(v -> openIptv(type, key, label, false));
@@ -2363,6 +2597,7 @@ public class Home extends Activity {
         lp.setMargins(0, 0, dp(gapDp), 0);
         t.setLayoutParams(lp);
         focusable(t, dp(14));
+        rolls(t, channelName(t));
         t.setTag("c" + c.url);
         if (firstCard == null) firstCard = t;
         t.setOnClickListener(v -> Iptv.play(this, c, from));
@@ -2379,6 +2614,9 @@ public class Home extends Activity {
         });
         return t;
     }
+
+    /** The name on a channelTile. */
+    static TextView channelName(View tile) { return (TextView) ((LinearLayout) ((FrameLayout) tile).getChildAt(1)).getChildAt(0); }
 
     /** A square channel tile: logo (or its first letter) over the name and group. Reused by the channel grid. */
     View channelTile(Iptv.Channel c, View reuse, int size) {
@@ -3355,19 +3593,15 @@ public class Home extends Activity {
         name.setPadding(dp(2), u(8, 6), dp(2), 0);
         card.addView(name);
         // always there, also empty, so every card in a row is the same height
+        boolean ask = t.age.isEmpty() && Aio.on() && t.id.startsWith("tt") && !Aio.known(t);   // not the setup's list (or no age rating in it): the title's page there is asked
         TextView info = text(infoLine(t), sp(11, 10), MUTED, false);
         info.setSingleLine();
         info.setEllipsize(TextUtils.TruncateAt.END);
         info.setPadding(dp(2), dp(1), dp(2), 0);
         card.addView(info);
-        if (t.age.isEmpty() && Aio.on() && t.id.startsWith("tt")) {   // not the setup's list (or no age rating in it): the title's page there (asked when the card comes near the screen)
-            Runnable ask = () -> Aio.details(t, () -> info.setText(infoLine(t)));
-            if (!lazyImages()) ask.run();
-            else {
-                lazy.add(new Object[]{img, ask});
-                if (lazy.size() == 1) img.post(this::checkLazy);
-            }
-        }
+        if (ask) whenNear(img, () -> Aio.details(t, card.getParent(), () -> info.setText(infoLine(t))));
+        rolls(art, name);
+        ahead(art, t.type, t.id);
         if (firstCard == null) firstCard = art;
         return card;
     }
@@ -3499,6 +3733,7 @@ public class Home extends Activity {
         final int cols, gap = dp(gapDp), cell;   // cell = card width in dp
         LinearLayout row;
         int inRow;
+        View first;   // the first card added since this was last cleared: it takes the loading tile's place
 
         /** Site cards: 4 across on a TV, 2 on a phone. */
         Grid(LinearLayout into) {
@@ -3544,6 +3779,7 @@ public class Home extends Activity {
             ((LinearLayout.LayoutParams) card.getLayoutParams()).setMargins(0, 0, inRow == cols - 1 ? 0 : gap, 0);
             row.addView(card);
             inRow++;
+            if (first == null) first = card;
         }
     }
 
@@ -3626,6 +3862,7 @@ public class Home extends Activity {
         card.setClipToOutline(true);
         card.setTag("h" + e.url);
         focusable(card, dp(12));
+        rolls(card, title);
         // The title's page: Resume where it was left, Restart, or another site. A card never matched to the catalog: its page, as before
         card.setOnClickListener(v -> catalogTitle(e, true));
         onHold(card, v -> {
@@ -3897,6 +4134,58 @@ public class Home extends Activity {
         if (!(v.getBackground() instanceof GradientDrawable) && !(v instanceof FrameLayout)) v.setBackground(rounded(CARD, radius));
     }
 
+    /** TV: a name cut off at its tile's edge runs past in one line while the remote is on the tile. */
+    void rolls(View tile, TextView name) {
+        if (!App.tv) return;
+        View.OnFocusChangeListener ring = tile.getOnFocusChangeListener();
+        tile.setOnFocusChangeListener((v, has) -> { ring.onFocusChange(v, has); roll(has ? name : null); });
+    }
+
+    /** TV: a title the remote rests on for half a second is asked for, so its page opens with everything in place. */
+    void ahead(View card, String type, String id) {
+        if (!App.tv || id.isEmpty()) return;
+        View.OnFocusChangeListener was = card.getOnFocusChangeListener();
+        Runnable ask = () -> Catalog.rows.execute(() -> Catalog.details(type, id));
+        card.setOnFocusChangeListener((v, has) -> {
+            was.onFocusChange(v, has);
+            v.removeCallbacks(ask);
+            if (has) v.postDelayed(ask, 500);
+        });
+    }
+
+    private TextView rolling;   // the name that runs, and how it was: its lines and where it was cut
+    private int rollingLines;
+    private TextUtils.TruncateAt rollingCut;
+
+    /** Only this name runs (null: none), a moment later: passing over a row of tiles starts nothing. */
+    void roll(TextView name) {
+        if (rolling != null) {
+            rolling.setSelected(false);
+            if (rollingLines > 1) { rolling.setSingleLine(false); rolling.setMaxLines(rollingLines); }
+            rolling.setEllipsize(rollingCut);
+            rolling = null;
+        }
+        App.main.removeCallbacks(rollSoon);
+        rollNext = name;
+        if (name != null) App.main.postDelayed(rollSoon, 400);
+    }
+
+    private TextView rollNext;
+    private final Runnable rollSoon = () -> {
+        TextView t = rollNext;
+        android.text.Layout l = t == null ? null : t.getLayout();
+        boolean cut = false;
+        for (int i = 0; l != null && i < l.getLineCount(); i++) cut |= l.getEllipsisCount(i) > 0;
+        if (!cut) return;
+        rolling = t;
+        rollingLines = t.getMaxLines();
+        rollingCut = t.getEllipsize();
+        t.setSingleLine();
+        t.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        t.setMarqueeRepeatLimit(-1);
+        t.setSelected(true);   // a marquee runs only in a selected view
+    };
+
     // Keep the focused card (grown + ring) fully on screen with a margin, and its row heading visible
     void reveal(View v) {
         // A delayed focus callback can outlive its card when the rows are rebuilt; the top bar is not part of the page
@@ -3976,7 +4265,7 @@ public class Home extends Activity {
         Bitmap hit = images.get(key);
         if (hit != null) { show(into, hit, placeholder); return; }
         if (lazyImages()) {   // fetched and decoded when the card is on screen or close to it, not for a whole page of rows at once
-            lazy.add(new Object[]{into, (Runnable) () -> startLoad(into, url, placeholder, min, key)});
+            lazy.add(new Object[]{into, (Runnable) () -> startLoad(into, url, placeholder, min, key), near()});
             if (lazy.size() == 1) into.post(this::checkLazy);
             return;
         }
@@ -3986,15 +4275,24 @@ public class Home extends Activity {
     /** Whether this screen loads pictures as they come near the screen (a recycling grid loads its own way). */
     boolean lazyImages() { return true; }
 
-    final List<Object[]> lazy = new ArrayList<>();   // {the view (a card's picture, a row), what starts its load}
+    final List<Object[]> lazy = new ArrayList<>();   // {the view (a card's picture, a row), what starts its load, how many screens ahead of it}
 
-    /** Runs `load` once `near` is on screen or within half a screen of it: a row asks for its list only when you get close to it. */
+    /** How far ahead pictures and cards are made ready, and how far rows ask for their lists (and ratings): in screens, less on a box with little memory. */
+    static float near() { return App.lowRam() ? 0.5f : 1.5f; }
+
+    static float far() { return App.lowRam() ? 1.5f : 3f; }
+
+    /** Runs `load` once `near` is on screen or that many screens from it: what comes next is ready before you get there. */
     void whenNear(View near, Runnable load) {
-        lazy.add(new Object[]{near, load});
+        whenNear(near, far(), load);
+    }
+
+    void whenNear(View near, float screens, Runnable load) {
+        lazy.add(new Object[]{near, load, screens});
         near.post(this::checkLazy);
     }
 
-    /** Starts the pictures (and rows) whose views are on screen or within half a screen of it. Runs after every layout and scroll. */
+    /** Starts the pictures (and rows) whose views are on screen or close enough to it (see near, far). Runs after every layout and scroll. */
     void checkLazy() {
         if (lazy.isEmpty()) return;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -4006,17 +4304,19 @@ public class Home extends Activity {
             if (!v.isAttachedToWindow()) { it.remove(); continue; }   // its card or row is gone (the page was rebuilt)
             if (v.getWidth() == 0 || !v.isShown()) continue;
             v.getLocationOnScreen(at);
-            if (at[0] > dm.widthPixels * 3 / 2 || at[0] + v.getWidth() < -dm.widthPixels / 2
-                || at[1] > dm.heightPixels * 3 / 2 || at[1] + v.getHeight() < -dm.heightPixels / 2) continue;
+            float ahead = 1 + (Float) o[2];
+            if (at[0] > dm.widthPixels * ahead || at[0] + v.getWidth() < -dm.widthPixels / 2
+                || at[1] > dm.heightPixels * ahead || at[1] + v.getHeight() < -dm.heightPixels / 2) continue;
             it.remove();
             ready.add((Runnable) o[1]);
         }
         for (Runnable r : ready) r.run();
     }
 
+    /** `into` null: only brought into memory, for a tile that is about to be made. */
     void startLoad(ImageView into, String url, View placeholder, int min, String key) {
         java.util.function.Consumer<Bitmap> done = b -> {
-            if (b == null || !key.equals(into.getTag())) return;   // failed, or the view shows something else by now
+            if (b == null || into == null || !key.equals(into.getTag())) return;   // failed, or the view shows something else by now
             boolean had = into.getDrawable() != null;   // another size already shows: swapped in place, no fade from nothing
             show(into, b, placeholder);
             if (had) return;

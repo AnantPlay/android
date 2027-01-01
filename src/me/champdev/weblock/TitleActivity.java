@@ -34,16 +34,19 @@ public class TitleActivity extends Home {
         t.anime = getIntent().getBooleanExtra("anime", false);
         if (getIntent().getStringExtra("tmdb") != null) t.tmdb = getIntent().getStringExtra("tmdb");
         if (t.name == null) t.name = "";
+        loaded = Catalog.filled(t);
+        held = !loaded;
         super.onCreate(state);
-        App.io.execute(() -> {
-            Catalog.fill(t);
+        if (held) Catalog.rows.execute(() -> {
+            Catalog.Title full = Catalog.details(t.type, t.id);
             // An animated title from the movie / TV catalog (or search, My list) that the anime databases know: show anime sites
             runOnUiThread(() -> {
+                if (full != null) Catalog.fill(t, full);   // here, not while the page is being drawn from it
                 if (t.series() && Catalog.seasons(t) > 0 && season > Catalog.seasons(t)) season = 1;
+                loaded = true;
                 View f = getCurrentFocus();
-                if (f != null && f != col && f != watchBtn && inside(f, col)) refocus = false;   // the user is already on a card here: this redraw must not yank them back to Watch
-                else { refocus = true; parkFocus(); }
-                build();
+                refocus = f == null || f == col || f == watchBtn || !inside(f, col);
+                if (refocus) { parkFocus(); build(); } else rebuild();   // already on a card here: the remote stays on it
                 aheadSoon();
             });
         });
@@ -57,17 +60,24 @@ public class TitleActivity extends Home {
         aheadSoon();
     }
 
-    /** Hold the (invisible) focus on the page while it is rebuilt, so the window's first focus assignment cannot land on the rail's Search button instead of Watch. */
-    void parkFocus() {
-        col.setFocusable(true);
-        Old.noHighlight(col);
-        col.requestFocus();
+    boolean loaded, held;   // the details are here; the page opened before they were: their room was kept for them, and stays as it is
+    static final int ROOM_TV = 345, ROOM_PHONE = 210;   // dp beside the poster: a logo, two lines, the story and five facts
+
+    /** A quiet line where words will be. */
+    void bar(LinearLayout into, int w, int top) {
+        View v = new View(this);
+        v.setBackground(rounded(CARD_HI, dp(5)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(w), dp(10));
+        lp.topMargin = dp(top);
+        into.addView(v, lp);
     }
 
     @Override void build() {
         col.removeAllViews();
+        built++;
         firstCard = null;
         nextPage = null;
+        sections.clear();
         sitesNow = null;   // worked out again for this build (a favourite or the catalog may have changed), then shared by Watch and the list
 
         LinearLayout hero = new LinearLayout(this);
@@ -94,14 +104,22 @@ public class TitleActivity extends Home {
         TextView name = text(t.name, sp(30, 21), TEXT, true);
         name.setMaxLines(3);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(name);
+        int infoW = winW() - 2 * side - dp(w);
+        if (t.logo.isEmpty() && !(held && Aio.on())) info.addView(name);
+        else {   // one room for the name and for the logo that takes its place
+            FrameLayout slot = new FrameLayout(this);
+            name.measure(View.MeasureSpec.makeMeasureSpec(infoW - u(24, 14), View.MeasureSpec.AT_MOST), 0);
+            slot.setMinimumHeight(Math.max(dp(App.tv ? 84 : 56), name.getMeasuredHeight()));
+            slot.addView(name, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+            info.addView(slot, new LinearLayout.LayoutParams(-1, -2));
+        }
         if (!t.logo.isEmpty()) {   // AIOMetadata: the title's own logo takes the name's place once it is here (the name stays for screen readers)
             ImageView logo = new ImageView(this);
             logo.setAdjustViewBounds(true);
             logo.setMaxHeight(dp(App.tv ? 84 : 56));
             logo.setScaleType(ImageView.ScaleType.FIT_START);
             logo.setContentDescription(t.name);
-            info.addView(logo, 0, new LinearLayout.LayoutParams(-1, -2));   // full width: a picture still 0 wide is never loaded (Home.checkLazy)
+            ((FrameLayout) info.getChildAt(0)).addView(logo, new FrameLayout.LayoutParams(-1, -2));   // full width: a picture still 0 wide is never loaded (Home.checkLazy)
             loadImage(logo, t.logo, name, dp(380));
         }
         List<String> meta = new ArrayList<>();
@@ -113,10 +131,13 @@ public class TitleActivity extends Home {
         LinearLayout metaRow = new LinearLayout(this);
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
         metaRow.setPadding(0, dp(6), 0, 0);
-        metaRow.addView(text(String.join("  ·  ", meta), sp(15, 13), MUTED, false));
+        TextView when = text(String.join("  ·  ", meta), sp(15, 13), MUTED, false);
+        when.setSingleLine();
+        when.setEllipsize(TextUtils.TruncateAt.END);
+        metaRow.addView(when, new LinearLayout.LayoutParams(-2, -2, 1));   // gives way when the badges need the room (a phone): they stay on one line
         if (!t.rating.isEmpty() && imdb) metaRow.addView(badge("IMDb", t.rating, 0xFFF5C518, 0xFF000000, 0));
         if (!t.age.isEmpty()) metaRow.addView(badge(t.age, null, 0, 0, 0));   // AIOMetadata's, at once
-        info.addView(metaRow);
+        info.addView(metaRow, new LinearLayout.LayoutParams(-2, -2));
         if (imdb) App.io.execute(() -> {
             String[] r = Catalog.ratings(t.id, App.region());
             runOnUiThread(() -> {
@@ -130,8 +151,14 @@ public class TitleActivity extends Home {
             genres.setPadding(0, dp(3), 0, 0);
             info.addView(genres);
         }
-        if (App.tv) {
-            TextView overview = text(t.overview, 15, TEXT, false);
+        if (!loaded) {
+            bar(info, App.tv ? 170 : 120, 9);
+            if (App.tv) for (int i = 0; i < 4; i++) bar(info, new int[]{600, 580, 590, 340}[i], i == 0 ? 20 : 8);
+            for (int i = 0; i < 4; i++) bar(info, App.tv ? new int[]{350, 180, 230, 320}[i] : new int[]{190, 120, 150, 170}[i], i == 0 ? 22 : App.tv ? 13 : 10);
+        }
+        TextView story = null;
+        if (App.tv && loaded) {
+            TextView overview = story = text(t.overview, 15, TEXT, false);
             overview.setPadding(0, dp(12), 0, 0);
             overview.setMaxLines(6);
             overview.setEllipsize(TextUtils.TruncateAt.END);
@@ -160,10 +187,23 @@ public class TitleActivity extends Home {
         tl.setMargins(-side, -col.getPaddingTop(), -side, 0);
         col.addView(top, tl);
 
-        if (!App.tv && !t.overview.isEmpty()) {
+        if (!App.tv && (!t.overview.isEmpty() || !loaded)) {
             TextView overview = text(t.overview, 13, TEXT, false);
             overview.setPadding(0, dp(6), 0, dp(2));
-            col.addView(overview);
+            FrameLayout box = new FrameLayout(this);
+            box.addView(overview);
+            col.addView(box);
+            if (held) {   // five lines were kept for it; a tap shows all of a longer one
+                overview.setLines(5);
+                overview.setEllipsize(TextUtils.TruncateAt.END);
+                overview.setOnClickListener(v -> { overview.setMinLines(5); overview.setMaxLines(Integer.MAX_VALUE); });
+            }
+            if (!loaded) {
+                LinearLayout lines = new LinearLayout(this);
+                lines.setOrientation(LinearLayout.VERTICAL);
+                for (int i = 0; i < 5; i++) bar(lines, new int[]{330, 310, 325, 315, 190}[i], i == 0 ? 10 : 7);
+                box.addView(lines);
+            }
         }
         // Who made it and who is in it, where it is from, awards, and for a series whether it still runs and how much there is
         // an icon for what each line is (its name stays for screen readers)
@@ -196,6 +236,20 @@ public class TitleActivity extends Home {
                 box.addView(v);
             }
             info.addView(box);   // beside the poster, not a block of its own under it
+        }
+        if (held) {   // the room kept for all this stays as high; what is longer loses lines
+            int room = dp(App.tv ? ROOM_TV : ROOM_PHONE), exact = View.MeasureSpec.makeMeasureSpec(infoW, View.MeasureSpec.EXACTLY);
+            info.setLayoutDirection(col.getLayoutDirection());   // not on the page yet: without it the facts' icons are left out of the measuring
+            LinearLayout last = facts.isEmpty() ? null : (LinearLayout) info.getChildAt(info.getChildCount() - 1);
+            for (int i = 0; last != null && i < last.getChildCount(); i++) {
+                info.measure(exact, 0);
+                if (info.getMeasuredHeight() > room) ((TextView) last.getChildAt(last.getChildCount() - 1 - i)).setMaxLines(1);
+            }
+            for (int lines = 5; story != null && lines >= 2; lines--) {
+                info.measure(exact, 0);
+                if (info.getMeasuredHeight() > room) story.setMaxLines(lines);
+            }
+            info.setMinimumHeight(room);
         }
 
         LinearLayout buttons = new LinearLayout(this);
@@ -260,7 +314,7 @@ public class TitleActivity extends Home {
         col.addView(scroller);
         if (firstCard == null) firstCard = watch;
 
-        if (!t.people.isEmpty() && !App.lowRam()) castRow();   // above the sites, a grid (a box with little memory shows the names in the facts only)
+        if ((!t.people.isEmpty() || !loaded && Aio.on()) && !App.lowRam()) castRow();   // above the sites, a grid (a box with little memory shows the names in the facts only)
 
         // The sites that carry this kind of title: tap one and its own search box is filled in with the title
         List<Sites.Site> sites = options();
@@ -290,8 +344,24 @@ public class TitleActivity extends Home {
             col.setClipChildren(false);
             drawSites();
         }
+        if (!loaded) {   // the episodes and the rows that end the page come with the details
+            if (t.series()) {
+                col.addView(heading(App.t(R.string.title_episodes)));
+                blocks(row(), 110, 40, 0, 20);
+                for (int i = 0; i < 4; i++) {
+                    View v = new View(this);
+                    v.setBackground(rounded(CARD, dp(14)));
+                    quiet(v, dp(14));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(App.tv ? 110 : 70));
+                    lp.bottomMargin = dp(8);
+                    col.addView(v, lp);
+                }
+            }
+            col.addView(heading(App.t(R.string.player_more_like)));
+            skeleton(row(), posterW());
+        }
         if (t.series() && !t.episodes.isEmpty()) episodes();
-        similarRows();
+        if (loaded) similarRows();
         if (App.tv && refocus) {
             final int atTouches = touches, atKeys = focusKeys;
             final int[] tries = {0};
@@ -316,13 +386,14 @@ public class TitleActivity extends Home {
         col.addView(heading(App.t(R.string.title_cast)));
         LinearLayout row = row();
         int size = App.tv ? 96 : 72;
-        for (String[] p : t.people) {
+        boolean wait = t.people.isEmpty();   // not here yet: quiet faces
+        for (String[] p : wait ? java.util.Collections.nCopies(8, new String[]{" ", " ", ""}) : t.people) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER_HORIZONTAL);
             card.setLayoutParams(cardParams(size + 24, 0));
             FrameLayout face = new FrameLayout(this);
-            face.setBackground(rounded(colorFor(p[0]), dp(size / 2)));
+            face.setBackground(rounded(wait ? CARD : colorFor(p[0]), dp(size / 2)));
             face.setClipToOutline(true);
             TextView letter = text(p[0].substring(0, 1).toUpperCase(), sp(28, 22), 0x55FFFFFF, true);
             letter.setGravity(Gravity.CENTER);
@@ -331,10 +402,10 @@ public class TitleActivity extends Home {
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             face.addView(img, new FrameLayout.LayoutParams(-1, -1));
             if (!p[2].isEmpty()) loadImage(img, p[2], letter, dp(size));
-            face.setContentDescription(p[1].isEmpty() ? p[0] : p[0] + ", " + p[1]);
+            face.setContentDescription(wait ? App.t(R.string.home_loading) : p[1].isEmpty() ? p[0] : p[0] + ", " + p[1]);
             focusable(face, dp(size / 2));
             // OK on a person: their movies, page after page (their series would be mostly talk shows they visited)
-            String pages = Aio.person("movie", p[0]);
+            String pages = wait ? null : Aio.person("movie", p[0]);
             if (pages != null) face.setOnClickListener(v -> ListActivity.open(this, p[0], new ArrayList<>(), "movie", pages));
             card.addView(face, new LinearLayout.LayoutParams(dp(size), dp(size)));
             for (int i = 0; i < 2; i++) {
@@ -344,6 +415,7 @@ public class TitleActivity extends Home {
                 line.setGravity(Gravity.CENTER_HORIZONTAL);
                 line.setPadding(0, dp(i == 0 ? 6 : 1), 0, 0);
                 card.addView(line, new LinearLayout.LayoutParams(-1, -2));
+                if (i == 0) rolls(face, line);
             }
             row.addView(card);
         }
@@ -418,6 +490,7 @@ public class TitleActivity extends Home {
             row.setLayoutParams(rp);
             row.setBackground(rounded(CARD, dp(14)));
             focusable(row, dp(14));
+            rolls(row, title);
             row.setOnClickListener(v -> watch(e));
             epBox.addView(row);
         }
@@ -450,18 +523,24 @@ public class TitleActivity extends Home {
             android.view.View h = heading(r[0], r[1]);
             col.addView(h);
             LinearLayout row = row();
+            java.util.function.Consumer<List<Catalog.Title>> fill = got -> {
+                List<Catalog.Title> list = new ArrayList<>();
+                // not this title, nor talk shows and news (an actor's guest spots count as their series)
+                if (got != null) for (Catalog.Title x : got) if (!x.id.equals(t.id) && !x.genres.matches("(?i).*\\b(Talk|News)\\b.*")) list.add(x);
+                if (list.isEmpty()) { col.removeView(h); col.removeView((android.view.View) row.getParent()); return; }
+                posterRow(row, r[0], list, type, r[3].isEmpty() ? null : r[3]);
+            };
+            List<Catalog.Title> hit = Catalog.cached(type, r[2]);
+            if (hit != null) {   // the page drawn again, or a list another page had
+                fill.accept(hit);
+                if (Catalog.old(type, r[2])) Catalog.rows.execute(() -> Catalog.renew(type, r[2]));
+                continue;
+            }
             skeleton(row, posterW());
-            App.io.execute(() -> {
-                List<Catalog.Title> got = Catalog.list(type, r[2]);
-                runOnUiThread(() -> {
-                    if (at != built) return;
-                    List<Catalog.Title> list = new ArrayList<>();
-                    // not this title, nor talk shows and news (an actor's guest spots count as their series)
-                    if (got != null) for (Catalog.Title x : got) if (!x.id.equals(t.id) && !x.genres.matches("(?i).*\\b(Talk|News)\\b.*")) list.add(x);
-                    row.removeAllViews();
-                    if (list.isEmpty()) { col.removeView(h); col.removeView((android.view.View) row.getParent()); return; }
-                    posterRow(row, r[0], list, type, r[3].isEmpty() ? null : r[3]);
-                });
+            Runnable[] turn = section();
+            Catalog.rows.execute(() -> {
+                List<Catalog.Title> got = Catalog.renew(type, r[2]);
+                runOnUiThread(() -> arrived(turn, () -> { if (at == built) swap(row, () -> fill.accept(got)); }));
             });
         }
     }
@@ -729,6 +808,7 @@ public class TitleActivity extends Home {
     /** A small badge after the year: a tag (filled in `bg`, or outlined when bg is 0), then a value; or an icon, then the value. */
     TextView badge(String tag, String value, int bg, int fg, int icon) {
         TextView b = text("", sp(13, 12), TEXT, true);
+        b.setMaxLines(1);
         android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder();
         if (tag != null) {
             s.append(" ").append(tag).append(" ");
@@ -752,7 +832,7 @@ public class TitleActivity extends Home {
             b.setCompoundDrawablePadding(dp(4));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(12);
+        lp.leftMargin = u(12, 8);
         b.setLayoutParams(lp);
         return b;
     }

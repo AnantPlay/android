@@ -147,12 +147,14 @@ public class SearchActivity extends Home {
     static class Hits {
         String q;
         boolean adult;   // found with 18+ showing
+        boolean part;    // the film series only: sites and channels are still looked through
         final List<Sites.Site> sites = new ArrayList<>();
         final List<Iptv.Channel> chans = new ArrayList<>();
         List<Catalog.Brand> series;   // null: the brand file is not read yet
     }
 
     Hits hits;
+    String lateSeries = "";   // the search whose results were drawn before the film series were known
     String looking = "";   // the search `look` is on
 
     void look(String q) {
@@ -161,6 +163,16 @@ public class SearchActivity extends Home {
         if (key.equals(looking)) return;
         looking = key;
         lane.execute(() -> {
+            Hits quick = new Hits();   // the film series first: their row goes on top, the channels can take seconds
+            quick.q = q;
+            quick.adult = adult;
+            quick.part = true;
+            quick.series = series(q, adult);
+            runOnUiThread(() -> {
+                if (!key.equals(looking) || isFinishing() || !q.equals(query.trim()) || known(q)) return;
+                hits = quick;
+                redraw();
+            });
             Hits h = find(q, adult);
             runOnUiThread(() -> {
                 if (!key.equals(looking)) return;
@@ -173,6 +185,19 @@ public class SearchActivity extends Home {
         });
     }
 
+    boolean known(String q) {
+        return hits != null && hits.q.equals(q) && hits.adult == Iptv.adultShown();
+    }
+
+    /** The film series found by the words; null while their file was never downloaded. Off the main thread: it may have to be read. */
+    static List<Catalog.Brand> series(String q, boolean adult) {
+        if (!Catalog.brandsHere()) return null;
+        List<Catalog.Brand> all = Catalog.brands("filmseries");
+        all.addAll(Catalog.brandsNow("kidseries"));
+        if (adult) all.addAll(Catalog.brandsNow("matureseries"));
+        return Catalog.findSeries(all, q);
+    }
+
     static Hits find(String q, boolean adult) {
         Hits h = new Hits();
         h.q = q;
@@ -181,12 +206,7 @@ public class SearchActivity extends Home {
         for (Sites.Site s : Sites.all())
             if (matches(s.name + " " + s.tags + " " + s.group + " " + android.net.Uri.parse(s.url).getHost(), words)) h.sites.add(s);
         h.sites.sort((a, b) -> Integer.compare(rank(a, words[0]), rank(b, words[0])));
-        List<Catalog.Brand> series = Catalog.brandsNow("filmseries");
-        if (series != null) {
-            series.addAll(Catalog.brandsNow("kidseries"));
-            if (adult) series.addAll(Catalog.brandsNow("matureseries"));
-            h.series = Catalog.findSeries(series, q);
-        }
+        h.series = series(q, adult);
         // IPTV channels whose name, group or list has every typed word (plain contains: there are thousands)
         for (Iptv.Channel c : Iptv.list("all", "")) {
             String hay = (c.name + " " + c.group + " " + c.source).toLowerCase(Locale.ROOT);
@@ -268,15 +288,18 @@ public class SearchActivity extends Home {
     }
 
     void showResults() {
+        String q = query.trim();
+        boolean known = known(q);
+        if (!q.isEmpty() && !known) { look(q); return; }   // a moment: the film series' row goes on top, so nothing is drawn before they are known
         results.removeAllViews();
         firstCard = null;
         String[] words = query.trim().toLowerCase(Locale.ROOT).split("\\s+");
         if (query.trim().isEmpty()) {
             if (App.tv && !recent().isEmpty()) {   // the recent searches, for the remote: Down from the box reaches them, no keyboard
                 LinearLayout row = row(results);
-                for (String q : recent()) {
-                    TextView c = chip(v -> { box.setText(q); box.setSelection(q.length()); searchNow(); });
-                    c.setText(q);
+                for (String old : recent()) {
+                    TextView c = chip(v -> { box.setText(old); box.setSelection(old.length()); searchNow(); });
+                    c.setText(old);
                     c.setBackground(rounded(CARD, dp(22)));
                     focusable(c, dp(22));
                     row.addView(c);
@@ -292,20 +315,22 @@ public class SearchActivity extends Home {
         List<History.Entry> seen = new ArrayList<>();
         for (History.Entry e : History.list()) if ((!e.mature || Iptv.adultShown()) && matches(e.title + " " + e.site + " " + e.episode, words)) seen.add(e);
 
-        String q = query.trim();
-        boolean here = hits != null && hits.q.equals(q) && hits.adult == Iptv.adultShown();
+        boolean here = known && !hits.part;
         if (!here) look(q);   // draws again when it is done
         List<Sites.Site> found = here ? hits.sites : new ArrayList<>();
         List<Iptv.Channel> chans = here ? hits.chans : new ArrayList<>();
-        List<Catalog.Brand> series = here ? hits.series : null;
+        List<Catalog.Brand> series = known ? hits.series : null;
+        if (known && series == null) lateSeries = q;   // drawn without them: when they come they go under everything, not on top
         boolean pending = q.length() >= 2 && !titlesFor.equals(q);
         boolean haveTitles = titlesFor.equals(q) && !titles.isEmpty(), failed = titlesFor.equals(q) && titlesFailed;
         // Film series: one with that name goes first, one that only holds such a film ("goblet of fire" finds Harry Potter) under the titles
-        boolean haveSeries = series != null && !series.isEmpty(), named = haveSeries && Catalog.says(series.get(0).keys[0], Catalog.searchKey(q).trim().split(" "));
+        boolean haveSeries = series != null && !series.isEmpty(), late = q.equals(lateSeries), named = haveSeries && !late && Catalog.says(series.get(0).keys[0], Catalog.searchKey(q).trim().split(" "));
         if (named) seriesRow(series);
-        if (pending || !here && !haveTitles && !failed) {
-            results.addView(heading(App.t(R.string.search_movies_series)));
-            results.addView(searching());
+        if (pending) {
+            for (int kind : new int[]{R.string.home_tab_movies, R.string.home_tab_series}) {   // the two rows' places, so what is under them stays put
+                results.addView(heading(App.t(kind)));
+                skeleton(row(results), posterW());
+            }
         } else if (haveTitles) {
             // One sideways row each, so channels and sites below stay in view
             for (boolean shows : new boolean[]{false, true}) {
@@ -320,7 +345,7 @@ public class SearchActivity extends Home {
             results.addView(heading(App.t(R.string.search_movies_series)));
             results.addView(note(App.t(R.string.search_catalog_failed)));
         }
-        if (haveSeries && !named) seriesRow(series);
+        if (haveSeries && !named && !late) seriesRow(series);
         if (here && seen.isEmpty() && found.isEmpty() && chans.isEmpty() && !haveSeries && !haveTitles && !pending && !failed) {
             TextView none = text(App.t(R.string.search_nothing, q), sp(16, 14), MUTED, false);
             none.setPadding(dp(4), dp(16), 0, 0);
@@ -354,6 +379,7 @@ public class SearchActivity extends Home {
             Grid grid = new Grid(results);
             for (Sites.Site s : cut ? found.subList(0, MAX_SITES) : found) grid.add(s);
         }
+        if (haveSeries && late) seriesRow(series);
     }
 
     void seriesRow(List<Catalog.Brand> series) {
@@ -395,18 +421,6 @@ public class SearchActivity extends Home {
                     return null;
                 });
         };
-    }
-
-    /** A spinner and a line while the catalog answers. */
-    LinearLayout searching() {
-        LinearLayout line = new LinearLayout(this);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setPadding(dp(4), dp(8), 0, dp(8));
-        line.addView(new Spinner(this), new LinearLayout.LayoutParams(dp(28), dp(28)));
-        TextView t = text(App.t(R.string.search_searching), sp(15, 13), MUTED, false);
-        t.setPadding(dp(12), 0, 0, 0);
-        line.addView(t);
-        return line;
     }
 
     /** Every typed word must appear somewhere in the text, accents ignored ("amelie" finds Amélie). */
