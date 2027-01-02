@@ -2,7 +2,12 @@
 
 Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and Android APKs, and this section becomes the release notes.
 
-## 2.39.0
+## 2.39.1
+
+### 🐛 Fixed
+- **New anime is full right after an update** too: it could show a single title for the first hours.
+
+Everything that came with 2.39.0:
 
 ### ✨ New
 - **Your own order**: Settings, Home and menu moves or hides Home's rows and the menu's tabs, and picks the tab the app opens on.
@@ -18,7 +23,7 @@ Only the current version is kept here: each `vX.Y.Z` tag publishes the TV and An
 ### 🔧 Changed
 - **Ambient light is off** until you turn it on under More in the player.
 
-### 🐛 Fixed
+### 🐛 Also fixed
 - **Next site keeps the episode**, tries each site once, and is a real button now: a single wrong key press no longer leaves the site.
 - **Favorite sites are not listed twice** after they moved to another address.
 - **The remote's highlight no longer gets lost** on a row that is still loading.
