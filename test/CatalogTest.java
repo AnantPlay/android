@@ -107,7 +107,9 @@ public class CatalogTest {
         Catalog.Title one = new Catalog.Title(), two = new Catalog.Title(), same = new Catalog.Title();
         one.id = same.id = "tt1"; two.id = "tt2";
         check("a short list is filled up, each title once", Catalog.join(java.util.Arrays.asList(one), java.util.Arrays.asList(same, two)).equals(java.util.Arrays.asList(one, two)));
-        check("a short list stays when the other one is not there", Catalog.join(java.util.Arrays.asList(one), null).size() == 1);
+        check("a short season from disk, the rest not there yet: not shown as the whole list", Catalog.season(java.util.Arrays.asList(one), () -> null, true) == null);
+        check("a short season from disk, the rest there: filled up", Catalog.season(java.util.Arrays.asList(one), () -> java.util.Arrays.asList(two), true).size() == 2);
+        check("a short season, the other service down: what there is", Catalog.season(java.util.Arrays.asList(one), () -> null, false).size() == 1);
 
         System.out.println(fails == 0 ? "catalog tests passed" : fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
