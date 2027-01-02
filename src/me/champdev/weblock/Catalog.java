@@ -95,7 +95,7 @@ final class Catalog {
         String aio = Aio.forList(type, extra);   // the viewer's setup has this list: from there (age ratings, its pictures); the built-in one when it can't be reached
         if (aio != null) {
             List<Title> got = Aio.read(type, extra, false);
-            if (got != null && (!got.isEmpty() || extra.contains("skip="))) return got;   // a later page that is empty: the end of the setup's list
+            if (got != null && (!got.isEmpty() || extra.contains("skip="))) return extra.equals(NEW_ANIME) && got.size() < 20 ? join(got, newAnime(false)) : got;   // a later page that is empty: the end of the setup's list
         }
         if (extra.startsWith("local=")) return local(type, extra.substring(6), false);
         if (extra.equals(KIDS_NEW)) return family(fresh(type, false));
@@ -161,6 +161,14 @@ final class Catalog {
     static List<Title> newAnime(boolean diskOnly) {
         // Kitsu's skip=20 repeats page one; 40 onwards are the next pages
         return kitsu("kitsu-anime-airing", new int[]{0, 40, 60, 80, 100}, java.time.LocalDate.now().minusDays(120).getYear(), diskOnly);
+    }
+
+    /** `first`, then what only `more` has. The setup's new anime are this season's: in its first weeks nearly all are still to come, and the row had one title (2027-01-02). */
+    static List<Title> join(List<Title> first, List<Title> more) {
+        java.util.Map<String, Title> out = new java.util.LinkedHashMap<>();
+        for (Title t : first) out.putIfAbsent(t.id, t);
+        if (more != null) for (Title t : more) out.putIfAbsent(t.id, t);
+        return new ArrayList<>(out.values());
     }
 
     static final int[] TOP_PAGES = {0, 40, 60};   // Kitsu's best rated: 60 (its skip=20 repeats page one)
@@ -479,7 +487,7 @@ final class Catalog {
         String aio = Aio.forList(type, extra);
         if (aio != null) {   // as list(): an empty first page of the setup falls back to the built-in copy
             List<Title> got = Aio.read(type, extra, true);
-            if (got != null && (!got.isEmpty() || extra.contains("skip="))) return got;
+            if (got != null && (!got.isEmpty() || extra.contains("skip="))) return extra.equals(NEW_ANIME) && got.size() < 20 ? join(got, newAnime(true)) : got;
         }
         if (extra.startsWith("local=")) return local(type, extra.substring(6), true);
         if (extra.equals(KIDS_NEW)) return family(fresh(type, true));

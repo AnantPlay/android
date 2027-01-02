@@ -104,6 +104,11 @@ public class CatalogTest {
         check("a list with release days drops this year's title that has none", Catalog.parseList(withDays.toString(), "movie").size() == 4);
         check("a list without release days keeps this year's titles", Catalog.parseList(noDays.toString(), "series").size() == 5);
 
+        Catalog.Title one = new Catalog.Title(), two = new Catalog.Title(), same = new Catalog.Title();
+        one.id = same.id = "tt1"; two.id = "tt2";
+        check("a short list is filled up, each title once", Catalog.join(java.util.Arrays.asList(one), java.util.Arrays.asList(same, two)).equals(java.util.Arrays.asList(one, two)));
+        check("a short list stays when the other one is not there", Catalog.join(java.util.Arrays.asList(one), null).size() == 1);
+
         System.out.println(fails == 0 ? "catalog tests passed" : fails + " failed");
         System.exit(fails == 0 ? 0 : 1);
     }
