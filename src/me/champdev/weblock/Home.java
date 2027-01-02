@@ -185,6 +185,74 @@ public class Home extends Activity {
             aheadRead = true;
             page.postDelayed(() -> Catalog.rows.execute(Home::readAhead), 3000);   // after Home's own rows
         }
+        if (getClass() == Home.class) page.postDelayed(this::askDonation, 2500);
+    }
+
+    static final String KOFI = "https://ko-fi.com/champdev";
+
+    /** Every two weeks, on Home only (not over a page or a video opened meanwhile). The first one is at the first start. */
+    void askDonation() {
+        long now = System.currentTimeMillis();
+        if (now < App.prefs.getLong("donateAt", 0) || !hasWindowFocus() || isFinishing()) return;
+        App.prefs.edit().putLong("donateAt", now + 14 * 86_400_000L).apply();
+        donate().requestFocus();   // on Later, not the link: OK pressed by chance only closes it
+    }
+
+    /** The Donate popup, over the blurred page; the remote starts on the link. Returns its Later button. */
+    View donate() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(28), dp(24), dp(28), dp(16));
+        AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
+        box.addView(text(App.t(R.string.home_donate), 22, TEXT, true), new LinearLayout.LayoutParams(-2, -2));
+        TextView why = text(App.t(R.string.home_donate_help), 15, MUTED, false);
+        why.setGravity(Gravity.CENTER);
+        why.setPadding(0, dp(8), 0, dp(18));
+        box.addView(why);
+        if (App.tv) {   // most have no browser: a phone reads the address off the screen
+            ImageView qr = new ImageView(this);
+            qr.setImageResource(R.drawable.qr_kofi);
+            qr.setBackground(rounded(0xFFFFFFFF, dp(14)));
+            qr.setClipToOutline(true);
+            LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(dp(160), dp(160));
+            ql.bottomMargin = dp(16);
+            box.addView(qr, ql);
+        }
+        TextView link = chip(v -> openLink(KOFI)), later = chip(v -> d.dismiss());
+        link.setText(KOFI.substring(8));
+        link.setTextSize(16);
+        link.setTextColor(0xFFFFFFFF);
+        link.setPadding(dp(22), dp(11), dp(22), dp(11));
+        icon(link, R.drawable.ic_donate);
+        link.setBackground(rounded(ACCENT, dp(24)));
+        focusable(link, dp(24));
+        later.setText(App.t(R.string.home_later));
+        later.setTextColor(MUTED);
+        for (TextView b : new TextView[]{link, later}) {
+            ((LinearLayout.LayoutParams) b.getLayoutParams()).setMargins(0, dp(4), 0, dp(4));
+            box.addView(b);
+        }
+        blurBehind(d);
+        d.show();
+        link.requestFocus();
+        return later;
+    }
+
+    /** Blurs the page until `d` closes: a small copy of it, halved and doubled again, drawn over it (works on every Android version). */
+    void blurBehind(android.app.Dialog d) {
+        if (App.mac) { d.getWindow().setDimAmount(0.85f); return; }   // Mac and Windows: their runtime crashed on copying the screen in the player; a dark backdrop there
+        FrameLayout page = findViewById(android.R.id.content);
+        int w = Math.max(64, page.getWidth()), h = Math.max(64, page.getHeight());
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w / 4, h / 4, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        c.scale(0.25f, 0.25f);
+        c.drawColor(BG);
+        page.draw(c);
+        for (int by : new int[]{8, 16, 32, 16, 8, 4}) b = android.graphics.Bitmap.createScaledBitmap(b, w / by, h / by, true);
+        page.setForegroundGravity(Gravity.FILL);   // Android's own layout pins it to the top
+        page.setForeground(new android.graphics.drawable.BitmapDrawable(getResources(), b));
+        d.setOnDismissListener(x -> page.setForeground(null));
     }
 
     static boolean aheadRead;
@@ -3217,12 +3285,12 @@ public class Home extends Activity {
         // Which build is this? (the TV and phone APKs share a package, so say it on screen)
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        section(App.t(R.string.home_donate), R.drawable.ic_heart, true);
+        section(App.t(R.string.home_donate), R.drawable.ic_donate, true);
         View why = note(App.t(R.string.home_donate_help));
         why.setPadding(u(52, 50), 0, dp(14), dp(8));
         why.setVisibility(secOpen ? View.VISIBLE : View.GONE);
         secBox.addView(why);
-        secBox.addView(settingRow(R.drawable.ic_heart, "Ko-fi", "ko-fi.com/champdev", null, v -> openLink("https://ko-fi.com/champdev")));
+        secBox.addView(settingRow(R.drawable.ic_donate, "Ko-fi", KOFI.substring(8), null, v -> donate()));
 
         tapOnce = () -> tapped(false);
         section(App.t(R.string.home_about), R.drawable.ic_info, true);
@@ -3579,7 +3647,7 @@ public class Home extends Activity {
         col.addView(secBox, bl);
     }
 
-    /** A link: always the device's own browser, never the app's. A device with none (most TVs) shows the address to open elsewhere. */
+    /** A link: in the device's own browser; one that has none (most TVs) shows the page in the app's small one. */
     void openLink(String url) {
         Intent in = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
@@ -3588,7 +3656,7 @@ public class Home extends Activity {
             if (by != null && by.getPackageName().contains("packagestubs")) throw new android.content.ActivityNotFoundException();
             startActivity(in);
         } catch (android.content.ActivityNotFoundException e) {
-            new AlertDialog.Builder(this).setMessage(url.replaceFirst("^https://", "")).setPositiveButton(android.R.string.ok, null).show();
+            startActivity(new Intent(this, AuthActivity.class).putExtra("url", url));   // no browser on this TV: the app's own small one
         }
     }
 

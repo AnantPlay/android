@@ -16,6 +16,15 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
 
+    <!-- Without this Android 11+ hides the installed browsers, and Home.openLink finds only Google TV's placeholder -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
+    </queries>
+
     <application android:name=".App" android:label="AnantPlay" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
         android:theme="@style/AppTheme" android:largeHeap="true" android:usesCleartextTraffic="true" android:supportsRtl="true" android:extractNativeLibs="true">
         <activity android:name=".Home" android:exported="true"

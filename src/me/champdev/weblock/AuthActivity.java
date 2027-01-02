@@ -12,6 +12,7 @@ import android.webkit.WebViewClient;
 /**
  * A bare browser to sign in to a tracker (AniList, MyAnimeList). It opens `url`; when the page is sent on to `redirect` (the address
  * registered with the tracker) it stops there and returns that address as the result's data. Back closes it with nothing.
+ * Without `redirect` it only shows the page: a link on a TV that has no browser (Home.openLink).
  */
 public class AuthActivity extends Activity {
     WebView web;
