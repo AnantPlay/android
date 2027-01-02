@@ -263,12 +263,12 @@ final class Catalog {
         return out;
     }
 
-    /** A fresh cached copy of a catalog path, else null (no network). */
     static final java.util.concurrent.atomic.AtomicInteger oldReads = new java.util.concurrent.atomic.AtomicInteger();   // how often disk() gave a copy past its TTL
 
     /** What a copy of this age is good for: 0 = as it is, 1 = shown while a new one is fetched, 2 = not any more. */
     static int state(long age) { return age > KEEP ? 2 : age > TTL ? 1 : 0; }
 
+    /** The cached copy of a catalog path while it may be shown (state), else null (no network). */
     static String disk(String path) {
         File f = file(path);
         int state = f.exists() ? state(System.currentTimeMillis() - f.lastModified()) : 2;
@@ -504,11 +504,6 @@ final class Catalog {
         return text == null ? null : parseList(text, type);
     }
 
-    /**
-     * An anime's ids on AniList, MyAnimeList, Kitsu and AniDB for one season, with the episode numbered the way those sites count it:
-     * they have one entry per season, or one entry for the whole run (One Piece), counted from its first episode.
-     * From arm.haglund.dev (by IMDb id); empty when unknown. Call off the main thread.
-     */
     /** The anime databases' ids for an IMDb id, as the service answers; null when it does not. */
     static String arm(String imdb) {
         if (imdb == null || !imdb.startsWith("tt")) return null;
@@ -523,6 +518,11 @@ final class Catalog {
         return text != null && text.trim().startsWith("[{");
     }
 
+    /**
+     * An anime's ids on AniList, MyAnimeList, Kitsu and AniDB for one season, with the episode numbered the way those sites count it:
+     * they have one entry per season, or one entry for the whole run (One Piece), counted from its first episode.
+     * From arm.haglund.dev (by IMDb id); empty when unknown. Call off the main thread.
+     */
     static java.util.Map<String, String> animeEntry(Title t, int season, int episode) {
         String text = arm(t.id);
         return text == null ? new java.util.HashMap<>() : animeEntry(text, t, season, episode);

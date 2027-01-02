@@ -40,7 +40,8 @@
 - Language and genre chips that work together, with 27 genres for anime; one search for titles, film series, channels and sites, by typing or by voice
 - Title pages with ratings, cast, age rating, trailer and similar titles; pick the site to watch on, your most used first
 - Live sports: what is on now and what is coming up
-- Favorites and My list
+- Favorites and My list; your own order for Home's rows and the menu, and the tab the app opens on
+- IMDb and Rotten Tomatoes ratings on every poster with your own free MDBList key
 
 **Subtitles, downloads, cast**
 - Subtitles in any language: the stream's own, search across several sources, your own addon, automatic sync to the speech, size / color / position
