@@ -30,7 +30,7 @@
 **Watch**
 - Opens the sites you add, finds the video a page starts and plays it in **AnantPlayer**, a hardware-accelerated player. On Auto it opens by itself, on Manual when you press its button, and Off leaves you the site's own player
 - The site's servers, qualities, episodes and languages (Sub / Dub on anime) become player buttons; Previous / Next episode, skip intro, speed, zoom, volume and dialog boost, picture in picture
-- **Ambient light**: the empty strips around a wide film glow in the colors of the picture next to them
+- **Ambient light**: the empty strips around a wide film glow in the colors of the picture next to them (off until you turn it on under More in the player)
 - Resumes where you stopped, on any site, in the language you picked for that title; Continue watching says how much is left, and the player says when the film ends
 
 **Find**

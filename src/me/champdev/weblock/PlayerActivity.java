@@ -1673,7 +1673,7 @@ public class PlayerActivity extends Activity {
 
     float barX = -1, barY = -1;   // Fill and Stretch: the share of the picture, each side, that is black bars baked into the video (a wide film in a 16:9 frame); -1 = not measured
 
-    static boolean ambient() { return Old.SDK >= 24 && App.prefs.getBoolean("ambient", !App.lowRam()); }
+    static boolean ambient() { return Old.SDK >= 24 && App.prefs.getBoolean("ambient", false); }
 
     int barFrames;   // frames the bars were measured on: the first few can be a logo on black, which looks like bars
 
